@@ -9,8 +9,8 @@ namespace {
 
 class GainProcessor final : public BMMQ::IAudioProcessor {
 public:
-    explicit GainProcessor(float gain)
-        : gain_(gain) {}
+    explicit GainProcessor(float gain, float offset = 0.0f)
+        : gain_(gain), offset_(offset) {}
 
     [[nodiscard]] BMMQ::AudioProcessorCapabilities capabilities() const noexcept override
     {
@@ -29,7 +29,7 @@ public:
             return false;
         }
         for (std::size_t i = 0; i < input.samples.size(); ++i) {
-            const auto value = static_cast<float>(input.samples[i]) * gain_;
+            const auto value = static_cast<float>(input.samples[i]) * gain_ + offset_;
             const auto clamped = std::max(-32768.0f, std::min(32767.0f, value));
             output[i] = static_cast<int16_t>(clamped);
         }
@@ -39,6 +39,7 @@ public:
 
 private:
     float gain_ = 1.0f;
+    float offset_ = 0.0f;
 };
 
 class DoubleLengthProcessor final : public BMMQ::IAudioProcessor {
@@ -114,6 +115,30 @@ int main()
     const auto gained = pipeline.process(baseView, processedSamples);
     assert(gained.samples.size() == baseSamples.size());
     assert(gained.samples[0] == 50);
+
+    // Both the PCM and source-block paths must run processors in insertion order.
+    const auto checkOrder = [&](const std::vector<int16_t>& expected) {
+        const auto pcm = pipeline.process(baseView, processedSamples);
+        assert(std::ranges::equal(pcm.samples, expected));
+
+        BMMQ::AudioSourceBlockView source{};
+        source.mixed = baseView;
+        std::vector<int16_t> output(baseSamples.size());
+        std::size_t produced = 0;
+        assert(pipeline.processSource(source, output, produced));
+        assert(produced == expected.size());
+        assert(output == expected);
+    };
+
+    pipeline.clearProcessors();
+    pipeline.addProcessor(std::make_unique<GainProcessor>(1.0f, 10.0f));
+    pipeline.addProcessor(std::make_unique<GainProcessor>(2.0f));
+    checkOrder({220, -180, 420, -380});
+
+    pipeline.clearProcessors();
+    pipeline.addProcessor(std::make_unique<GainProcessor>(2.0f));
+    pipeline.addProcessor(std::make_unique<GainProcessor>(1.0f, 10.0f));
+    checkOrder({210, -190, 410, -390});
 
     pipeline.clearProcessors();
     pipeline.addProcessor(std::make_unique<DoubleLengthProcessor>());
