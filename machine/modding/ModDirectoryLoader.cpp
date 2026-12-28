@@ -1,3 +1,4 @@
+#include "cores/nes/Image.hpp"
 #include "ModDirectoryLoader.hpp"
 #include "PokeredSymbols.hpp"
 
@@ -95,8 +96,14 @@ ModDirectoryLoadResult loadModDirectories(std::span<const std::filesystem::path>
     try {
         require(directories.size() <= 128, "too many packages");
         require(rom.size() <= maxData, "ROM exceeds size limit");
-        require(machineId == "gameboy" || machineId == "gamegear",
+        require(machineId == "gameboy" || machineId == "gamegear" || machineId == "nes",
                 "unsupported mod ROM adapter");
+        std::size_t prgStart = 0, prgBytes = 0;
+        if (machineId == "nes") {
+            const NES::Image image(rom);
+            prgStart = image.start;
+            prgBytes = image.prg;
+        }
         unsigned char digest[EVP_MAX_MD_SIZE];
         unsigned digestSize = 0;
         require(EVP_Digest(rom.data(), rom.size(), digest, &digestSize, EVP_sha256(), nullptr) == 1,
@@ -195,11 +202,15 @@ ModDirectoryLoadResult loadModDirectories(std::span<const std::filesystem::path>
                         (target.bank == 0 && target.address < 0x4000) ||
                         (target.bank > 0 && target.address >= 0x4000 && target.address < 0x8000);
                     const bool gameGearTarget = target.address < 0xC000;
-                    require(machineId == "gameboy" ? gameBoyTarget : gameGearTarget,
+                    const bool nesTarget = machineId == "nes" && target.address >= 0x8000 && std::size_t(target.bank)*0x4000u < prgBytes;
+                    require(machineId == "gameboy" ? gameBoyTarget : machineId == "nes" ? nesTarget : gameGearTarget,
                             "patch target is not ROM");
                     require(expected.size() <= 0x4000u - (target.address % 0x4000u), "patch crosses ROM bank");
-                    const std::size_t offset = std::size_t(target.bank) * 0x4000u + target.address % 0x4000u;
+                    const std::size_t offset = prgStart + std::size_t(target.bank) * 0x4000u + target.address % 0x4000u;
                     require(offset <= rom.size() && expected.size() <= rom.size() - offset, "patch outside ROM");
+                    if (nesTarget)
+                        require(offset <= prgStart + prgBytes && expected.size() <= prgStart + prgBytes - offset,
+                                "patch outside NES PRG");
                     const bool ok = prepared.host.applyPatch(target, expected, replacement,
                         [&](auto, auto, auto bytes) { return std::equal(bytes.begin(), bytes.end(), prepared.rom.begin() + offset); },
                         [&](auto, auto, auto bytes) { std::copy(bytes.begin(), bytes.end(), prepared.rom.begin() + offset); return true; });

@@ -102,7 +102,7 @@ configuration identities and per-frame instruction/cycle/fingerprint accounting.
 Use a fresh session digest for a new run; there is no unattended reconnection or
 rewind into an old session.
 
-`smoke-netplay` compares both cores after each complete protocol interval with
+`smoke-netplay` checks all three cores after each complete protocol interval with
 independent baseline machines, including cycles and fingerprints; tests packet
 binding, reordering, duplicate conflicts, stale history, missing peers, edits,
 reset invalidation and direct-step rejection. `smoke-netplay-transport` covers

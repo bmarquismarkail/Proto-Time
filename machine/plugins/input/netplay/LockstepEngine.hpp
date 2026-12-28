@@ -8,7 +8,8 @@
 
 namespace BMMQ::Netplay {
 using Digest = std::array<std::uint8_t, 32>;
-enum class Core : std::uint8_t { GameBoy = 1, GameGear = 2 };
+enum class Core : std::uint8_t { GameBoy = 1, GameGear = 2, Nes = 3 };
+[[nodiscard]] Core coreForId(std::string_view);
 enum class Fault : std::uint8_t {
     None, InvalidPacket, BindingMismatch, ConflictingInput, FingerprintMismatch,
     WindowExhausted, HandoffOverflow, Disconnected, GenerationChanged,
@@ -37,7 +38,7 @@ using WirePacket = std::array<std::uint8_t, 196>;
 [[nodiscard]] Digest digestFromHex(std::string_view);
 [[nodiscard]] Digest stateDigest(std::string_view coreFingerprint);
 [[nodiscard]] bool valid(const Binding&) noexcept;
-[[nodiscard]] std::uint64_t cyclesPerFrame(Core) noexcept;
+[[nodiscard]] std::uint64_t cyclesPerFrame(Core, std::uint64_t frame = 0) noexcept;
 class LockstepEngine {
     struct Frame {
         std::uint64_t number{};

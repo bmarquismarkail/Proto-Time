@@ -4,6 +4,8 @@
 #include "machine/plugins/input/adapters/LinuxController.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
+#include <type_traits>
 #include <cassert>
 #include <algorithm>
 #include <chrono>
@@ -32,7 +34,7 @@ template<class F> void await(F predicate) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
-void verify(Machine& machine, bool gg) {
+template<class Core> void verify(Core& machine) {
     Pipe p;
     auto owned = std::make_unique<LinuxController>(p.fds[0]);
     auto& adapter = *owned;
@@ -47,14 +49,23 @@ void verify(Machine& machine, bool gg) {
     await([&] { machine.serviceInput(); return service.committedDigitalMask() == 0x92; });
     assert(service.committedAnalogState()->channels[0] == 32767);
     // Compare delivery through the real core against its physical input register.
-    if (gg) {
+    if constexpr (std::is_same_v<Core, GameGearMachine>) {
         assert((machine.runtimeContext().read8(0xc000)) == 0); // Pure RAM remains untouched.
-        auto& core = dynamic_cast<GameGearMachine&>(machine);
+        auto& core = machine;
         for (int i = 0; i < 4; ++i) core.step();
         assert((core.runtimeContext().read8(0xc000) & 0x80) == 0); // Start uses logical Meta2.
         assert((core.runtimeContext().read8(0xc001) & 0x14) == 0); // Left and button 1 active-low.
+    } else if constexpr (std::is_same_v<Core, NesMachine>) {
+        // A, B, Select, Start, Up, Down, Left, Right. Delivery is serial,
+        // including the high bit returned after the eighth button.
+        auto& bus = machine.runtimeContext();
+        bus.write8(0x4016, 1);
+        assert((bus.read8(0x4016) & 1) == 1);
+        bus.write8(0x4016, 0);
+        for (unsigned bit : {1,0,0,1,0,0,1,0,1})
+            assert((bus.read8(0x4016) & 1u) == bit);
     } else {
-        auto& core = dynamic_cast<GB::GameBoyMachine&>(machine);
+        auto& core = machine;
         core.runtimeContext().write8(0xff00, 0x10);
         assert((core.runtimeContext().read8(0xff00) & 9) == 0); // A + Start.
     }
@@ -122,10 +133,15 @@ void failureCases() {
 }
 int main() {
     std::vector<std::uint8_t> rom(32768);
-    GB::GameBoyMachine gb; gb.loadRom(rom); verify(gb, false);
+    GB::GameBoyMachine gb; gb.loadRom(rom); verify(gb);
     const std::uint8_t code[]{0xdb,0x00,0x32,0x00,0xc0,0xdb,0xdc,0x32,0x01,0xc0,0x18,0xfe};
     std::copy(std::begin(code), std::end(code), rom.begin());
-    GameGearMachine gg; gg.loadRom(rom); verify(gg, true);
+    GameGearMachine gg; gg.loadRom(rom); verify(gg);
+    std::vector<uint8_t> image(16 + 0x4000);
+    const uint8_t header[] = {'N','E','S',0x1a,1};
+    std::copy_n(header, sizeof(header), image.begin());
+    image[image.size()-3] = 0x80;
+    NesMachine nes; nes.loadRom(image); verify(nes);
     failureCases();
-    std::cout << "Linux controller boundary handoff, both core mappings, generation and loss paths passed (event-stream surrogate)\n";
+    std::cout << "Linux controller boundary handoff, all three core mappings, generation and loss paths passed (event-stream surrogate)\n";
 }

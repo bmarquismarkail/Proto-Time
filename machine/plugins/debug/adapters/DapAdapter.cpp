@@ -116,7 +116,9 @@ const char *reason(Reason value) {
 DapAdapter::DapAdapter(std::string core, const Reply &initial,
                        std::string romHash)
     : core_(std::move(core)), romHash_(std::move(romHash)), current_(initial) {
-  for (auto name : Space::coreModel(core_).pairs)
+  const auto names = Space::coreModel(core_).pairs;
+  pcIndex_ = programCounterIndex(names);
+  for (auto name : names)
     names_.emplace_back(name);
 }
 void DapAdapter::symbols(const Json &project) {
@@ -268,7 +270,7 @@ std::optional<Command> DapAdapter::prepare(const Json &request,
             throw std::invalid_argument("invalid data breakpoint");
           const auto access = rule.value("accessType", std::string("write"));
           bool port = data.substr(0, split) == "port";
-          if (port && core_ == "gameboy")
+          if (port && core_ != "gamegear")
             throw std::invalid_argument("core has no port bus");
           if (rule.contains("condition") || rule.contains("hitCondition"))
             throw std::invalid_argument("conditional watchpoints unsupported");
@@ -318,10 +320,10 @@ std::optional<Command> DapAdapter::prepare(const Json &request,
       if (name == "stackTrace") {
         Json frame = {
             {"id", current_.pauseId},
-            {"name", hex(current_.registers[5])},
+            {"name", hex(current_.registers[pcIndex_])},
             {"line", 0},
             {"column", 0},
-            {"instructionPointerReference", hex(current_.registers[5])}};
+            {"instructionPointerReference", hex(current_.registers[pcIndex_])}};
         if (auto symbol = symbols_.find(current_.codeBacking);
             symbol != symbols_.end()) {
           frame["name"] = symbol->second["name"];
@@ -363,7 +365,7 @@ std::optional<Command> DapAdapter::prepare(const Json &request,
                                            data.substr(0, split) != "port"))
           throw std::invalid_argument("use memory:ADDRESS or port:ADDRESS");
         number(data.substr(split + 1));
-        if (core_ == "gameboy" && data.starts_with("port:"))
+        if (core_ != "gamegear" && data.starts_with("port:"))
           throw std::invalid_argument("core has no port bus");
         body = {{"dataId", data},
                 {"description", data},

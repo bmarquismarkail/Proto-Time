@@ -1,6 +1,7 @@
 #include "Session.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include "Porting.hpp"
 #include "Meaning.hpp"
 #include <iostream>
@@ -17,7 +18,7 @@ std::vector<uint8_t> readRom(const std::filesystem::path& path){
 int main(int argc,char** argv){
     using namespace BMMQ::Space;
     try {
-        if(argc<2){std::cout<<"time-space explore [--core gameboy|gamegear] --rom ROM --project PROJECT [--commands JSONL] [--execution baseline|snapshot]\n"
+        if(argc<2){std::cout<<"time-space explore [--core gameboy|gamegear|nes] --rom ROM --project PROJECT [--commands JSONL] [--execution baseline|snapshot]\n"
             "time-space analyze --project PROJECT --output ANALYZED\n"
             "time-space query --project ANALYZED --commands JSONL\n"
             "time-space merge --project PROJECT --input OTHER\n"
@@ -51,7 +52,7 @@ int main(int argc,char** argv){
         if(mode=="merge"){auto p=Project::load(projectPath);p.merge(Project::read(require("--input")));p.save(projectPath);return 0;}
         if(mode!="explore")throw std::invalid_argument("unknown subcommand");
         auto rom=readRom(require("--rom"));auto core=args.contains("--core")?args["--core"]:std::string("gameboy");(void)coreModel(core);
-        std::unique_ptr<BMMQ::Machine> owned;if(core=="gameboy")owned=std::make_unique<GB::GameBoyMachine>();else owned=std::make_unique<BMMQ::GameGearMachine>();auto& machine=*owned;machine.loadRom(rom);Session session(machine,rom,projectPath);session.executionMode(args.contains("--execution")?args["--execution"]:"baseline");
+        std::unique_ptr<BMMQ::Machine> owned;if(core=="gameboy")owned=std::make_unique<GB::GameBoyMachine>();else if(core=="nes")owned=std::make_unique<BMMQ::NesMachine>();else owned=std::make_unique<BMMQ::GameGearMachine>();auto& machine=*owned;machine.loadRom(rom);Session session(machine,rom,projectPath);session.executionMode(args.contains("--execution")?args["--execution"]:"baseline");
         std::ifstream file;std::istream* commands=&std::cin;
         if(args.contains("--commands")){file.open(args["--commands"]);if(!file)throw std::runtime_error("cannot read commands");commands=&file;}
         std::string line;bool failed=false;

@@ -1,5 +1,7 @@
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
+#include <type_traits>
 #include "machine/SaveState.hpp"
 #include "space/Session.hpp"
 #include <algorithm>
@@ -8,10 +10,18 @@
 #include <unistd.h>
 
 namespace {
-template<class Core> void exercise(const std::filesystem::path& path, bool gameboy)
+template<class Core> void exercise(const std::filesystem::path& path, const char* deviceChunk)
 {
     Core machine;
+    constexpr bool nes = std::is_same_v<Core, BMMQ::NesMachine>;
     std::vector<std::uint8_t> rom(0x8000, 0);
+    if constexpr (nes) {
+        rom.resize(16 + 0x4000);
+        const uint8_t header[] = {'N','E','S',0x1a,1};
+        std::copy_n(header, sizeof(header), rom.begin());
+        rom[16] = 0xea; // NOP
+        rom[rom.size()-3] = 0x80;
+    }
     machine.loadRom(rom);
     auto& host = machine.modHost();
     const auto id = host.createRegion("inventory", 32, 0x4000, 2);
@@ -22,22 +32,26 @@ template<class Core> void exercise(const std::filesystem::path& path, bool gameb
     const auto original = machine.deterministicStateFingerprint();
     bytes[0] = 91;
     assert(machine.deterministicStateFingerprint() != original);
-    machine.runtimeContext().write8(0xc000, 7);
+    constexpr uint16_t workRam = nes ? 0x0200 : 0xc000;
+    const auto initial = machine.runtimeContext().peek8(workRam);
+    machine.runtimeContext().write8(workRam, 7);
     machine.load_state(path);
     assert(bytes.data() == host.region(id).data());
     assert(bytes[0] == 42);
+    assert(machine.runtimeContext().peek8(workRam) == initial);
     assert(machine.deterministicStateFingerprint() == original);
 
     const auto reject = [&](BMMQ::SaveStateFile corrupt) {
         for (auto& chunk : corrupt.chunks) chunk.size = chunk.data.size();
         BMMQ::SaveStateReader::write(corrupt, path);
         bytes[0] = 88;
-        machine.runtimeContext().write8(0xc000, 9);
+        machine.runtimeContext().write8(workRam, 9);
         const auto before = machine.deterministicStateFingerprint();
         bool failed = false;
         try { machine.load_state(path); } catch (const std::exception&) { failed = true; }
         assert(failed);
         assert(bytes[0] == 88);
+        assert(machine.runtimeContext().peek8(workRam) == 9);
         assert(machine.deterministicStateFingerprint() == before);
     };
     auto corrupt = saved;
@@ -54,7 +68,7 @@ template<class Core> void exercise(const std::filesystem::path& path, bool gameb
     find(corrupt, "time.host-regions").data.pop_back();
     reject(corrupt);
     corrupt = saved;
-    find(corrupt, gameboy ? "gb.cpu" : "gg.cpu").data.clear();
+    find(corrupt, deviceChunk).data.clear();
     reject(corrupt);
     corrupt = saved;
     std::erase_if(corrupt.chunks, [](auto& chunk) { return chunk.name == "time.host-regions"; });
@@ -70,7 +84,14 @@ template<class Core> void exercise(const std::filesystem::path& path, bool gameb
     auto legacy = BMMQ::SaveStateReader::read(path);
     std::erase_if(legacy.chunks, [](auto& chunk) { return chunk.name == "time.host-regions"; });
     BMMQ::SaveStateReader::write(legacy, path);
-    empty.load_state(path);
+    if constexpr (nes) {
+        // NES has no legacy format. Even an empty layout needs its chunk.
+        bool rejected = false;
+        try { empty.load_state(path); } catch (const std::invalid_argument&) { rejected = true; }
+        assert(rejected);
+    } else {
+        empty.load_state(path);
+    }
     reject(legacy);
 
     // Paired S.P.A.C.E. preflight candidates retain the configured host layout.
@@ -95,8 +116,9 @@ int main()
 {
     const auto path = std::filesystem::temp_directory_path() /
         ("time-host-checkpoint-" + std::to_string(getpid()) + ".ptss");
-    exercise<GB::GameBoyMachine>(path, true);
-    exercise<BMMQ::GameGearMachine>(path, false);
+    exercise<GB::GameBoyMachine>(path, "gb.cpu");
+    exercise<BMMQ::GameGearMachine>(path, "gg.cpu");
+    exercise<BMMQ::NesMachine>(path, "nes.ntsc.v1");
 
     BMMQ::Modding::ModHost host;
     const auto id = host.createRegion("inventário", 1);

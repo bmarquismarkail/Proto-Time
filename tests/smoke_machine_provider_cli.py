@@ -20,7 +20,9 @@ with tempfile.TemporaryDirectory(prefix="time-provider-cli-") as directory:
         result = subprocess.run([exe, *arguments], env=env, capture_output=True, text=True, timeout=60)
         assert (result.returncode == 0) == ok, result.stderr + result.stdout
         return result
-    for provider, family in [("external-gb", "gameboy"), ("external-gg", "gamegear")]:
+    for provider, family in [("external-gb", "gameboy"), ("external-gg", "gamegear"), ("external-nes", "nes")]:
+        if family == "nes":
+            rom.write_bytes(b'NES\x1a\x01' + bytes(11) + bytes(16384))
         report = root / (family + ".json")
         args = ["--core", provider, "--machine-provider", module, "--rom", str(rom),
                 "--headless", "--no-audio", "--steps", "16", "--diagnostics-report", str(report)]
@@ -32,4 +34,4 @@ with tempfile.TemporaryDirectory(prefix="time-provider-cli-") as directory:
         run(["--config", str(config)])
     run(["--machine-provider"], ok=False)
     run(["--core", "not-present", "--machine-provider", module, "--rom", str(rom), "--headless", "--no-audio", "--steps", "1"], ok=False)
-print("Both-core CLI/config provider selection and closed-family rejection passed")
+print("Three-core CLI/config provider selection and closed-family rejection passed")

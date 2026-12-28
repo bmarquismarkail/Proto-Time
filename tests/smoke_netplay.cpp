@@ -19,6 +19,11 @@ Binding binding(Core core,const std::vector<std::uint8_t>& rom) {
 }
 void engineCases() {
     const std::vector<std::uint8_t> rom(32768);
+    auto nes=binding(coreForId("nes"),rom);
+    assert(valid(nes) && nes.core==Core::Nes);
+    Packet packet{.binding=nes};
+    assert(decode(encode(packet))==packet);
+    assert(cyclesPerFrame(nes.core,0)+cyclesPerFrame(nes.core,1)==59561);
     auto b=binding(Core::GameGear,rom);Digest before{};before[0]=4;
     const Packet p{.binding=b,.frame=0,.before=before,.input=1,.peer=0};
     auto other=p;other.peer=1;other.input=0x10;

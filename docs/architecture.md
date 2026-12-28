@@ -8,8 +8,8 @@ compatibility. Source contracts and tests decide what the checkout supports.
 
 ## 1. Native Machine Host
 
-The machine registry currently provides `GameBoyMachine` and the work-in-progress
-`GameGearMachine`. Each owns its guest hardware state and exposes a
+The machine registry provides `GameBoyMachine`, `GameGearMachine` and
+[`NesMachine`](nes.md). Each owns its guest hardware state and exposes a
 `RuntimeContext` that the attached executor policy runs against.
 
 For lab-style experiments, `GameBoyMachine` also provides `loadBootRom(...)`, which accepts a user-supplied Game Boy boot ROM that must be exactly `256` bytes long.
@@ -27,6 +27,7 @@ Relevant files:
 
 - `cores/gameboy/GameBoyMachine.hpp`
 - `cores/gamegear/GameGearMachine.hpp`
+- `cores/nes/NesMachine.hpp`
 - `machine/Machine.hpp`
 - `machine/RuntimeContext.hpp`
 
@@ -253,7 +254,7 @@ includes:
 - Game Boy canonical/portable parity plus Game Gear lowering, differential,
   guard, invalidation, fallback, and portable-dispatch behavior
 - Independent SDL/GLFW frontend and SDL/dummy/file audio-output behavior
-- Game Boy and Game Gear CPU, video, audio, mapper, BIOS/boot, interrupt, input,
+- Game Boy, Game Gear and NES CPU, video, audio, mapper, BIOS/boot, interrupt, input,
   persistence, and save-state paths
 - Audio resampling, transport queues, rich PSG stems/events, processor failure
   fallback, MIDI translation, and callback behavior
@@ -276,7 +277,7 @@ includes:
 
 The next practical expansion points are:
 
-- Continue Game Boy and Game Gear compatibility and timing work while
+- Continue Game Boy, Game Gear and NES compatibility and timing work while
   preserving machine-owned deterministic state
 - Measure and reduce audio callback tail latency, FIFO starvation, host pacing
   jitter, render age, and snapshot-copy interference

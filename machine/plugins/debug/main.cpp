@@ -1,5 +1,6 @@
 #include "adapters/DapAdapter.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
 #include "space/Meaning.hpp"
 #include <atomic>
@@ -46,7 +47,7 @@ int main(int argc, char **argv) {
     }
     if (romPath.empty())
       throw std::invalid_argument(
-          "usage: time-debugger --core gameboy|gamegear --rom ROM [--trace "
+          "usage: time-debugger --core gameboy|gamegear|nes --rom ROM [--trace "
           "JSONL] [--symbols JSON]");
     auto rom = read(romPath, 64 * 1024 * 1024);
     auto hash = BMMQ::Space::digest(rom);
@@ -61,6 +62,8 @@ int main(int argc, char **argv) {
     std::unique_ptr<BMMQ::Machine> machine;
     if (core == "gameboy")
       machine = std::make_unique<GB::GameBoyMachine>();
+    else if (core == "nes")
+      machine = std::make_unique<BMMQ::NesMachine>();
     else if (core == "gamegear")
       machine = std::make_unique<BMMQ::GameGearMachine>();
     else

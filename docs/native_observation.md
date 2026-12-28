@@ -10,7 +10,7 @@ at most once per 100 ms. Its borrowed `TimeModObservationV1` includes the curren
 ROM SHA-1, unique frontend app ID, lifecycle generation, and a bounded read-only
 memory callback. Window-owning third parties resolve the unique app ID against
 the desktop's compositor identifiers; T.I.M.E. does not depend on a desktop API.
-The current frontend native-mod path supports Game Boy and Game Gear address spaces.
+The current frontend native-mod path supports Game Boy, Game Gear and NES address spaces.
 
 Read requests are limited to 8192 bytes, cannot wrap the 16-bit address space,
 and are valid only during the observation callback on its owning thread. Copy

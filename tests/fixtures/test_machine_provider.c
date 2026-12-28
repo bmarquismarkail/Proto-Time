@@ -35,13 +35,15 @@ static int make(const struct TimeMachineFactoryHostV1 *h, struct TimeMachineFact
 }
 static int gb(const struct TimeMachineFactoryHostV1 *h, struct TimeMachineFactoryResultV1 *r) { return make(h,r,"gameboy"); }
 static int gg(const struct TimeMachineFactoryHostV1 *h, struct TimeMachineFactoryResultV1 *r) { return make(h,r,"gamegear"); }
+static int nes(const struct TimeMachineFactoryHostV1 *h, struct TimeMachineFactoryResultV1 *r) { return make(h,r,"nes"); }
 EXPORT const struct TimeMachineProviderModuleV1 *time_get_machine_provider_module_v1(void) {
-    static struct TimeMachineProviderV1 providers[2];
+    static struct TimeMachineProviderV1 providers[3];
     static struct TimeMachineProviderModuleV1 module;
     const char *mode = getenv("TIME_TEST_PROVIDER_MODE");
     providers[0]=(struct TimeMachineProviderV1){sizeof(providers[0]),1,"external-gb","External Game Boy","gameboy",160,144,gb};
     providers[1]=(struct TimeMachineProviderV1){sizeof(providers[1]),1,"external-gg","External Game Gear","gamegear",160,144,gg};
-    module=(struct TimeMachineProviderModuleV1){sizeof(module),1,2,"fixture-machines",providers};
+    providers[2]=(struct TimeMachineProviderV1){sizeof(providers[2]),1,"external-nes","External NES","nes",256,240,nes};
+    module=(struct TimeMachineProviderModuleV1){sizeof(module),1,3,"fixture-machines",providers};
     if (mode && !strcmp(mode,"version")) module.abi_version=2;
     if (mode && !strcmp(mode,"count")) module.provider_count=65;
     if (mode && !strcmp(mode,"size")) providers[1].struct_size=0;

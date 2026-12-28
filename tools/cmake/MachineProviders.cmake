@@ -11,7 +11,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_tests_properties(smoke-machine-provider-cli PROPERTIES TIMEOUT 180)
     add_library(time-native-machine-runtime MODULE machine/providers/NativeMachineRuntimeModule.cpp)
     set_target_properties(time-native-mod-loader time-space-core-contract PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(time-native-machine-runtime PRIVATE time-gameboy-interpreter-core time-gamegear-core)
+    target_link_libraries(time-native-machine-runtime PRIVATE time-gameboy-interpreter-core time-gamegear-core time-nes-core)
     # Keep core C++ symbols private: this is a C table, not a C++ shared-library ABI.
     set_property(TARGET time-native-machine-runtime APPEND_STRING PROPERTY LINK_FLAGS
         " -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/machine/providers/runtime.exports")

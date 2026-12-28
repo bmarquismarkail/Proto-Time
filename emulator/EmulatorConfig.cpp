@@ -443,7 +443,7 @@ void applyOverrides(EmulatorConfig& config, const CommandLineConfigOverrides& ov
 void validateEmulatorConfig(const EmulatorConfig& config)
 {
     if (!config.machineKind.has_value()) {
-        throw std::invalid_argument("Missing core selection. Use --core <gameboy|gamegear>.");
+        throw std::invalid_argument("Missing core selection. Use --core <gameboy|gamegear|nes>.");
     }
     auto instance = createProvidedMachine(*config.machineKind, config.machineProviderPath);
     const auto& descriptor = instance.descriptor;
@@ -466,7 +466,7 @@ void validateEmulatorConfig(const EmulatorConfig& config)
             "(ir_backend_plugin/ir_backend_id) require --cpu-mode ir");
     }
 
-    if (config.spaceProjectPath && ((instance.descriptor.familyId != "gameboy" && instance.descriptor.familyId != "gamegear") || config.cpuMode != "baseline" ||
+    if (config.spaceProjectPath && ((instance.descriptor.familyId != "gameboy" && instance.descriptor.familyId != "gamegear" && instance.descriptor.familyId != "nes") || config.cpuMode != "baseline" ||
         !config.modPaths.empty() || config.executorPluginPath || config.executorPolicyId || config.irAdapterPluginPath || config.irBackendPluginPath))
         throw std::invalid_argument("--space-project requires a supported core with built-in baseline execution without mods or executor plugins");
     if (config.linuxControllerPath && (!config.linuxControllerPath->is_absolute() || config.linuxControllerPath->string().size() > 4096))

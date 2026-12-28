@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent stdio client: both cores, real stepping, RAM edits and trace output."""
+"""Independent stdio client: all three cores, real stepping, RAM edits and trace output."""
 import base64
 import json
 import os
@@ -14,7 +14,15 @@ def verify(executable, core, directory):
     rom=bytearray(32768)
     program=bytes([0x3e,0x42,0x32 if core=='gamegear' else 0xea,0,0xc0,0,0x18,0xfe])
     entry=0 if core=='gamegear' else 0x100
-    rom[entry:entry+len(program)]=program
+    ram,mirror=0xc000,0xe000
+    if core=='nes':
+        entry=0x8000
+        ram,mirror=0x0200,0x0a00
+        rom[:8]=bytes([0xa9,0x42,0x8d,0x00,0x02,0x4c,0x05,0x80])
+        rom[-4:-2]=entry.to_bytes(2,'little')
+        rom=b'NES\x1a\x02'+bytes(11)+rom
+    else:
+        rom[entry:entry+len(program)]=program
     path=directory/(core+'.rom');path.write_bytes(rom)
     trace=directory/(core+'.jsonl')
     process=subprocess.Popen([str(executable),'--core',core,'--rom',str(path),'--trace',str(trace)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -54,18 +62,26 @@ def verify(executable, core, directory):
         assert int(stack['instructionPointerReference'],16)==entry+2
         scopes=response(request('scopes',{'frameId':stack['id']}))['body']['scopes'];scope=scopes[0]['variablesReference']
         variables=response(request('variables',{'variablesReference':scope}))['body']['variables']
-        assert any(v['name']=='AF' and v['value'].startswith('0x42') for v in variables)
-        assert response(request('writeMemory',{'memoryReference':'0xc001','data':base64.b64encode(b'\x99').decode()}))['success']
+        if core=='nes':
+            assert {v['name'] for v in variables}=={'PC','S','A','X','Y','P'}
+            assert any(v['name']=='A' and int(v['value'],16)==0x42 for v in variables)
+            assert not response(request('setVariable',{'variablesReference':scope,'name':'P','value':'0x10'}))['success']
+        else:
+            assert any(v['name']=='AF' and v['value'].startswith('0x42') for v in variables)
+        assert response(request('dataBreakpointInfo',{'name':'port:6'}))['success']==(core=='gamegear')
+        if core!='gamegear':
+            assert not response(request('setDataBreakpoints',{'breakpoints':[{'dataId':'port:6'}]}))['success']
+        assert response(request('writeMemory',{'memoryReference':hex(ram+1),'data':base64.b64encode(b'\x99').decode()}))['success']
         assert not response(request('variables',{'variablesReference':scope}))['success']
-        memory=response(request('readMemory',{'memoryReference':'0xe001','count':1}))
+        memory=response(request('readMemory',{'memoryReference':hex(mirror+1),'count':1}))
         assert base64.b64decode(memory['body']['data'])==b'\x99'
         assert not response(request('writeMemory',{'memoryReference':'0x8000','data':'AQ=='}))['success']
         assert response(request('setInstructionBreakpoints',{'breakpoints':[]}))['success']
-        assert response(request('setDataBreakpoints',{'breakpoints':[{'dataId':'memory:49152','accessType':'write'}]}))['success']
+        assert response(request('setDataBreakpoints',{'breakpoints':[{'dataId':f'memory:{ram}','accessType':'write'}]}))['success']
         assert response(request('continue',{'threadId':1}))['success']
         while (stopped:=receive()).get('event')!='stopped':pass
         assert stopped['body']['reason']=='data breakpoint'
-        memory=response(request('readMemory',{'memoryReference':'0xc000','count':1}))
+        memory=response(request('readMemory',{'memoryReference':hex(ram),'count':1}))
         assert base64.b64decode(memory['body']['data'])==b'\x42'
         assert response(request('disconnect'))['success'];process.stdin.close();assert process.wait(timeout=20)==0
         records=[json.loads(line) for line in trace.read_text().splitlines()]
@@ -77,7 +93,7 @@ def verify(executable, core, directory):
         if process.poll() is None:process.kill();process.wait()
 
 with tempfile.TemporaryDirectory(prefix='time-dap-cli-') as temporary:
-    for core in ['gameboy','gamegear']:verify(Path(sys.argv[1]).resolve(),core,Path(temporary))
+    for core in ['gameboy','gamegear','nes']:verify(Path(sys.argv[1]).resolve(),core,Path(temporary))
 
 # Malformed framing disconnects cleanly and cannot leave the machine thread alive.
 with tempfile.TemporaryDirectory(prefix='time-dap-reject-') as temporary:

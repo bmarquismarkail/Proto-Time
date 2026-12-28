@@ -30,7 +30,7 @@ void main() {
         this.canvas.width=160;this.canvas.height=144;
     }
     static identity(binding) {
-        if(!binding||!['gameboy','gamegear'].includes(binding.core)||!/^[0-9a-f]{64}$/.test(binding.romSha256)||!/^\d{1,20}$/.test(binding.generation))throw Error('Invalid shader capture binding');
+        if(!binding||!['gameboy','gamegear','nes'].includes(binding.core)||!/^[0-9a-f]{64}$/.test(binding.romSha256)||!/^\d{1,20}$/.test(binding.generation))throw Error('Invalid shader capture binding');
         if(BigInt(binding.generation)>18446744073709551615n)throw Error('Invalid shader capture identity');
         return JSON.stringify([binding.core,binding.romSha256,binding.generation]);
     }
@@ -55,10 +55,13 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);vUV=vec2(p.x,1.0-p.y);
     draw(rgba,binding) {
         if(this.lost||!this.program)return false;
         if(TimePostProcessV1.identity(binding)!==this.identity){this.error='Capture generation changed; apply the shader again';return false;}
-        if(typeof rgba!=='string'||rgba.length!==160*144*8||/[^0-9a-f]/i.test(rgba))throw Error('Invalid owned shader frame');
+        const width=binding.core==='nes'?256:160,height=binding.core==='nes'?240:144;
+        if(typeof rgba!=='string'||rgba.length!==width*height*8||/[^0-9a-f]/i.test(rgba))throw Error('Invalid owned shader frame');
+        if(this.canvas.width!==width||this.canvas.height!==height){this.canvas.width=width;this.canvas.height=height;}
+        if(this.bytes.length!==width*height*4)this.bytes=new Uint8Array(width*height*4);
         for(let i=0;i<this.bytes.length;++i)this.bytes[i]=parseInt(rgba.slice(i*2,i*2+2),16);
-        const gl=this.gl;gl.viewport(0,0,160,144);gl.useProgram(this.program);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,160,144,0,gl.RGBA,gl.UNSIGNED_BYTE,this.bytes);
+        const gl=this.gl;gl.viewport(0,0,width,height);gl.useProgram(this.program);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,this.bytes);
         gl.uniform1i(gl.getUniformLocation(this.program,'uFrame'),0);gl.drawArrays(gl.TRIANGLES,0,3);
         if(gl.isContextLost()){this.error='GPU context lost';return false;}return true;
     }

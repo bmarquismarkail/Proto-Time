@@ -116,7 +116,17 @@ private:
 
 void writeRom(const std::filesystem::path& path)
 {
-    const std::vector<std::uint8_t> bytes(0x8000u, 0x00u);
+    std::vector<std::uint8_t> bytes(0x8000u, 0x00u);
+    if (path.extension() == ".nes") {
+        bytes[0] = 0xea; // NES NOP
+        bytes[0x7ffd] = 0x80;
+        bytes.insert(bytes.begin(), 16, 0);
+        bytes[0] = 'N';
+        bytes[1] = 'E';
+        bytes[2] = 'S';
+        bytes[3] = 0x1a;
+        bytes[4] = 2;
+    }
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) throw std::runtime_error("unable to create fixture ROM");
     output.write(reinterpret_cast<const char*>(bytes.data()),
@@ -176,9 +186,9 @@ void expectCase(std::string_view name,
 
 int main(int argc, char* argv[])
 {
-    if (argc != 6) {
+    if (argc != 7) {
         std::fprintf(stderr,
-            "expected emulator, valid, malformed, incompatible, and wrong-architecture plugins\n");
+            "expected emulator, valid, malformed, incompatible, wrong-architecture, and NES plugins\n");
         return EXIT_FAILURE;
     }
 
@@ -206,6 +216,41 @@ int main(int argc, char* argv[])
                 "Executor policy: bmmq.executor.policy.portable-ir",
                 "Execution backend: portable-ir",
                 "Stopped after 1 instruction steps"});
+
+    const auto nesRom = temporary.path() / "minimal.nes";
+    const auto nesDiagnostics = temporary.path() / "nes-ir.jsonl";
+    const std::string nesPlugin = argv[6];
+    writeRom(nesRom);
+    const auto nes = [&](std::string mode, std::initializer_list<std::string> additions = {}) {
+        std::vector<std::string> arguments{
+            emulator.string(), "--core", "nes", "--rom", nesRom.string(),
+            "--headless", "--steps", "1", "--unthrottled", "--no-audio", "--cpu-mode", mode};
+        arguments.insert(arguments.end(), additions);
+        return runProcess(arguments);
+    };
+    expectCase("NES baseline", nes("baseline"), EXIT_SUCCESS,
+               {"Core: nes", "Execution backend: baseline", "Stopped after 1 instruction steps"});
+    expectCase("NES block", nes("block"), EXIT_SUCCESS,
+               {"Execution backend: cached-block", "Stopped after 1 instruction steps"});
+    expectCase("NES native unsupported", nes("native"), EXIT_FAILURE, {"Unsupported NES policy"});
+    expectCase("NES built-in IR", nes("ir", {"--cpu-detailed-timing",
+               "--diagnostics-report", nesDiagnostics.string()}), EXIT_SUCCESS,
+               {"Execution backend: portable-ir", "Stopped after 1 instruction steps"});
+    expectCase("NES IR diagnostics", {EXIT_SUCCESS, readText(nesDiagnostics)}, EXIT_SUCCESS,
+               {R"("nes_ir":{"executions":1,"fallbacks":0)", R"("prepare_ns":)", R"("execute_ns":)"});
+    expectCase("NES external adapter", nes("ir", {"--ir-adapter-plugin", nesPlugin,
+               "--ir-adapter-id", "test.ir-adapter.nes-nop"}), EXIT_SUCCESS,
+               {"fixture-ir: adapter-lowered", "Stopped after 1 instruction steps"});
+    expectCase("NES external backend", nes("ir", {"--ir-backend-plugin", nesPlugin,
+               "--ir-backend-id", "test.ir-backend.host-callback"}), EXIT_SUCCESS,
+               {"fixture-ir: backend-executed", "Stopped after 1 instruction steps"});
+    expectCase("NES external IR", nes("ir", {"--ir-adapter-plugin", nesPlugin,
+               "--ir-adapter-id", "test.ir-adapter.nes-nop", "--ir-backend-plugin", nesPlugin,
+               "--ir-backend-id", "test.ir-backend.host-callback"}), EXIT_SUCCESS,
+               {"fixture-ir: adapter-lowered", "fixture-ir: backend-executed"});
+    expectCase("NES rejects Game Gear adapter", nes("ir", {"--ir-adapter-plugin",
+               validPlugin.string(), "--ir-adapter-id", "test.ir-adapter.gamegear-nop"}),
+               EXIT_FAILURE, {"selected IR core adapter does not match the active machine"});
 
     const auto patchOnlyMod = temporary.path() / "patch-only-mod";
     writePatchOnlyMod(patchOnlyMod);

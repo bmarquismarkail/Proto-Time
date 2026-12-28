@@ -20,8 +20,8 @@ int main(int argc,char** argv) {
     mode(nullptr);
     {
         BMMQ::MachineRegistry registry;BMMQ::registerDynamicMachineProviders(registry,module);
-        check(registry.descriptors().size()==2);
-        rejected([&]{BMMQ::registerDynamicMachineProviders(registry,module);});check(registry.descriptors().size()==2);
+        check(registry.descriptors().size()==3);
+        rejected([&]{BMMQ::registerDynamicMachineProviders(registry,module);});check(registry.descriptors().size()==3);
         void* observer=dlopen(module.c_str(),RTLD_NOW|RTLD_NOLOAD);check(observer);
         auto releases=reinterpret_cast<unsigned(*)()>(dlsym(observer,"time_test_provider_releases"));check(releases);
         auto before=releases();
@@ -38,7 +38,7 @@ int main(int argc,char** argv) {
         });
         workers.clear();
     }
-    for(const auto& pair:{std::pair{"external-gb","gameboy"},std::pair{"external-gg","gamegear"}}) {
+    for(const auto& pair:{std::pair{"external-gb","gameboy"},std::pair{"external-gg","gamegear"},std::pair{"external-nes","nes"}}) {
         std::unique_ptr<BMMQ::Machine> machine;
         {
             BMMQ::MachineRegistry registry;BMMQ::registerDynamicMachineProviders(registry,module);
@@ -47,10 +47,16 @@ int main(int argc,char** argv) {
         // A live instance pins the module after its registry/factory is destroyed.
         void* loaded=dlopen(module.c_str(),RTLD_NOW|RTLD_NOLOAD);check(loaded);dlclose(loaded);
         check(machine->visualTargetId()==pair.second && machine->supportsVisualPacks() && machine->supportsVisualCapture());
-        std::vector<uint8_t> rom(32768);machine->loadRom(rom);
+        const bool nes = std::string_view(pair.second) == "nes";
+        std::vector<uint8_t> rom(nes ? 32784u : 32768u);
+        if (nes) {
+            rom[0]='N';rom[1]='E';rom[2]='S';rom[3]=26;rom[4]=2;
+            rom[16]=0xea;rom[32781]=0x80;
+        }
+        machine->loadRom(rom);
         auto baseline=BMMQ::MachineRegistry::builtins().create(pair.second);baseline->loadRom(rom);
         for(int i=0;i<32;++i) {machine->step();baseline->step();check(machine->readRegisterPair("PC")==baseline->readRegisterPair("PC"));}
-        constexpr auto ram=0xc010;
+        const auto ram=nes?0x10:0xc010;
         machine->runtimeContext().write8(ram,0x5a);check(machine->runtimeContext().peek8(ram)==0x5a);
         auto state=std::filesystem::temp_directory_path()/("time-provider-"+std::to_string(getpid())+".state");
         machine->save_state(state);machine->runtimeContext().write8(ram,0x11);machine->load_state(state);

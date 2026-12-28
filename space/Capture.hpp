@@ -11,6 +11,16 @@ namespace BMMQ::Space {
 enum class Kind : uint8_t { Begin, Fetch, Read, Write, Device, Dma, Mapping, End, Inspection, Gap, Input };
 inline uint32_t hardwareCategoryBit(uint64_t location,bool write,std::string_view core="gameboy") noexcept {
     auto space=location>>32;auto a=uint16_t(location);
+    if(core=="nes"){
+        if(space==1 && write)return 1;
+        if(space!=5)return 0;
+        if(a==0x4014)return 1024;
+        if(a==0x4016||(a==0x4017&&!write))return 16;
+        if(a>=0x4000&&a<=0x4017)return 256;
+        if(a==0x2003||a==0x2004)return 8;
+        if(a>=0x2000&&a<=0x2007)return 2048;
+        return 0;
+    }
     if(core=="gamegear") {
         if(space==1&&write)return 1;
         if(space==7){

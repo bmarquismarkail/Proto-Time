@@ -1,6 +1,7 @@
 #include "emulator/DynamicMachineProvider.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include "machine/SaveState.hpp"
 #include "space/CoreModel.hpp"
 #include "inst_cycle/executor/PluginContract.hpp"
@@ -139,11 +140,65 @@ void positive(const char* module,bool gg) {
     if(!gg) {boot.machine->runtimeContext().write8(0xff50,1);boot.machine->runtimeContext().write8(0xff50,0);check(boot.machine->runtimeContext().peek8(0)==0);}
     rejects([&]{dynamic_cast<BMMQ::IExternalBootRomMachine&>(*boot.machine).loadExternalBootRom(bios);});
 }
+void positiveNes(const char* module) {
+    auto provider = BMMQ::createProvidedMachine("runtime-nes", std::filesystem::path(module));
+    auto& external = *provider.machine;
+    BMMQ::NesMachine baseline;
+    auto& b = baseline.pluginManager().add(std::make_unique<Recorder>());
+    auto& e = external.pluginManager().add(std::make_unique<Recorder>());
+    std::vector<uint8_t> bytes(16+16384);
+    const uint8_t header[] = {'N','E','S',26,1};
+    const uint8_t program[] = {0xa9,1,0x8d,0x16,0x40,0xad,0x16,0x40,0x85,0,0xe8,0x4c,5,0x80};
+    std::copy_n(header,sizeof(header),bytes.begin());
+    std::copy_n(program,sizeof(program),bytes.begin()+16);
+    bytes[bytes.size()-3]=0x80;
+    for (BMMQ::Machine* machine : {static_cast<BMMQ::Machine*>(&baseline), &external}) {
+        machine->loadRom(bytes);
+        machine->pluginManager().initialize(machine->mutableView());
+    }
+    external.runtimeContext().writeRegister16("SP",0x1fa);
+    baseline.runtimeContext().writeRegister16("SP",0x1fa);
+    check(external.runtimeContext().readRegister16("SP")==0x1fa);
+    rejects([&]{external.runtimeContext().writeRegister16("SP",0x200);});
+    for (uint32_t mask : {0x10u,0x20u}) {
+        b.mask=mask;
+        external.inputService().publishDigitalSnapshot(mask,external.observationGeneration());
+        for (unsigned n=0;n<6000;++n) {
+            b.events.clear();
+            e.events.clear();
+            if (n==0) baseline.serviceInput();
+            baseline.step();
+            external.step();
+            check(b.events==e.events);
+        }
+        check(baseline.deterministicStateFingerprint()==external.deterministicStateFingerprint());
+        check(external.runtimeContext().peek8(0)==baseline.runtimeContext().peek8(0));
+        for (auto name : {"A","X","Y","S","P"})
+            check(external.runtimeContext().readRegister8(name)==baseline.runtimeContext().readRegister8(name));
+        check(external.readRegisterPair("PC")==baseline.readRegisterPair("PC"));
+    }
+    auto frame=external.realtimeVideoPacket({256,240});
+    auto reference=baseline.realtimeVideoPacket({256,240});
+    std::vector<uint32_t> actual,expected;
+    check(frame && reference);
+    check(BMMQ::decodeVideoSurface(frame->packet.surface,256,240,actual));
+    check(BMMQ::decodeVideoSurface(reference->packet.surface,256,240,expected));
+    check(actual==expected && baseline.audioFrameCounter()>0);
+    check(external.recentAudioSamples()==baseline.recentAudioSamples());
+    const auto path=std::filesystem::temp_directory_path()/("runtime-nes-"+std::to_string(getpid())+".ptime");
+    external.save_state(path);
+    external.step();
+    external.load_state(path);
+    check(external.deterministicStateFingerprint()==baseline.deterministicStateFingerprint());
+    std::filesystem::remove(path);
+}
 }
 int main(int argc,char** argv) {
-    check(argc==2);positive(argv[1],false);positive(argv[1],true);
+    check(argc==2);
+    positiveNes(argv[1]);
+    positive(argv[1],false);positive(argv[1],true);
     std::array<std::jthread,4> threads;
     for(unsigned n=0;n<threads.size();++n) threads[n]=std::jthread([&,n]{auto i=BMMQ::createProvidedMachine(n%2?"runtime-gg":"runtime-gb",std::filesystem::path(argv[1]));i.machine->loadRom(rom(n%2));i.machine->step();});
     for(auto& t:threads)t.join();
-    std::cout<<"Module-owned both-core retirement, events, state, input, audio/video, BIOS and lifetime passed\n";
+    std::cout<<"Module-owned three-core retirement, events, state, input, audio/video, BIOS and lifetime passed\n";
 }

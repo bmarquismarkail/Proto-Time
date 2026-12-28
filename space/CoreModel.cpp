@@ -1,8 +1,12 @@
 #include "CoreModel.hpp"
+#include "cores/nes/Cpu.hpp"
 #include <sstream>
 #include <iomanip>
 namespace BMMQ::Space {
 namespace {
+constexpr const char* nesPairs[]={"PC","S","A","X","Y","P"};
+constexpr RegisterLane nesLanes[]={{"PC",0},{"S",1},{"A",2},{"X",3},{"Y",4},{"P",5}};
+const CoreModel nes{"nes",nesPairs,nesLanes,3};
 constexpr const char* gbPairs[]={"AF","BC","DE","HL","SP","PC"};
 constexpr RegisterLane gbLanes[]={{"A",0,true,true},{"F",0,false,true},{"B",1,true,true},{"C",1,false,true},
     {"D",2,true,true},{"E",2,false,true},{"H",3,true,true},{"L",3,false,true},{"SP",4},{"PC",5}};
@@ -17,8 +21,65 @@ constexpr RegisterLane ggLanes[]={
     {"IME",16,false,true},{"IM",17,false,true},{"HALT",18,false,true},{"EI_DELAY",19,false,true}};
 const CoreModel gb{"gameboy",gbPairs,gbLanes,3},gg{"gamegear",ggPairs,ggLanes,65539};
 std::string hex(unsigned v){std::ostringstream s;s<<"$"<<std::hex<<std::setw(2)<<std::setfill('0')<<v;return s.str();}
+OperandInfo decodeNes(std::span<const uint8_t> bytes, uint16_t pc, uint8_t flags)
+{
+    enum Lane : uint32_t { PC=1, S=2, A=4, X=8, Y=16, P=32 };
+    OperandInfo d;
+    if (bytes.empty()) { d.flow="boundary"; d.text="interrupt / stall"; return d; }
+    const auto op=bytes[0];
+    const auto [m,length,mode]=NES::decode(op);
+    if (bytes.size()!=length) throw std::invalid_argument("invalid NES instruction length");
+    d.reads=d.writes=PC;
+    d.text=m;
+    const auto operand=length==3 ? (bytes[1] | bytes[2]<<8) : length==2 ? bytes[1] : 0;
+    if (mode=="Rel") {
+        d.flow="branch"; d.direct=d.conditional=true;
+        d.target=uint16_t(pc+2+int8_t(operand));
+        constexpr uint8_t masks[]={0x80,0x40,1,2};
+        d.taken=bool(flags & masks[op>>6])==bool(op&0x20);
+        d.reads|=P;
+        d.text+=" "+hex(d.target);
+        return d;
+    }
+    if (mode=="Acc") d.text+=" A";
+    else if (mode=="Imm") d.text+=" #"+hex(operand);
+    else if (mode=="Izx") d.text+=" ("+hex(operand)+",X)";
+    else if (mode=="Izy") d.text+=" ("+hex(operand)+"),Y";
+    else if (mode=="Ind") d.text+=" ("+hex(operand)+")";
+    else if (length>1) {
+        d.text+=" "+hex(operand);
+        if (mode=="Abx"||mode=="Zpx") d.text+=",X";
+        if (mode=="Aby"||mode=="Zpy") d.text+=",Y";
+    }
+    if (mode=="Abx"||mode=="Zpx"||mode=="Izx") d.reads|=X;
+    if (mode=="Aby"||mode=="Zpy"||mode=="Izy") d.reads|=Y;
+    auto is=[m](std::string_view list) {
+        for (size_t i=0;i<list.size();i+=4)
+            if (list.substr(i,3)==m) return true;
+        return false;
+    };
+    if (m=="JSR"||m=="JMP") {
+        d.flow=m=="JSR"?"call":mode=="Ind"?"indirect":"branch";
+        d.direct=mode!="Ind";
+        d.target=operand;
+    } else if (is("RTS RTI")) d.flow="return";
+    else if (m=="BRK") d.flow="call";
+    else if (m=="JAM") d.flow="halt";
+    if (is("JSR RTS RTI BRK PHP PLP PHA PLA")) { d.reads|=S; d.writes|=S; }
+    if (is("TSX LAS")) d.reads|=S;
+    if (is("TXS TAS LAS")) d.writes|=S;
+    if (mode=="Acc"||is("ADC SBC AND ORA EOR CMP BIT STA TAX TAY PHA SAX AHX TAS ANC ALR ARR AXS SLO RLA SRE RRA DCP ISC")) d.reads|=A;
+    if (mode=="Acc"||is("ADC SBC AND ORA EOR LDA PLA TXA TYA LAX LAS ANC ALR ARR XAA SLO RLA SRE RRA ISC")) d.writes|=A;
+    if (is("INX DEX CPX STX TXA TXS SAX AHX SHX TAS XAA AXS")) d.reads|=X;
+    if (is("INX DEX LDX TAX TSX LAX LAS AXS")) d.writes|=X;
+    if (is("INY DEY CPY STY TYA SHY")) d.reads|=Y;
+    if (is("INY DEY LDY TAY")) d.writes|=Y;
+    if (is("PHP BRK ROL ROR ADC SBC RLA RRA ARR ISC")) d.reads|=P;
+    if (!is("STA STX STY JMP JSR RTS PHA PHP TXS NOP JAM SAX AHX SHX SHY TAS")) d.writes|=P;
+    return d;
 }
-const CoreModel& coreModel(std::string_view id){if(id==gb.id)return gb;if(id==gg.id)return gg;throw std::invalid_argument("unsupported S.P.A.C.E. core");}
+}
+const CoreModel& coreModel(std::string_view id){if(id==nes.id)return nes;if(id==gb.id)return gb;if(id==gg.id)return gg;throw std::invalid_argument("unsupported S.P.A.C.E. core");}
 size_t z80InstructionLength(std::span<const uint8_t> bytes){
     size_t prefixes=0;while(prefixes<bytes.size()&&(bytes[prefixes]==0xdd||bytes[prefixes]==0xfd)){
         if(++prefixes==65536)return prefixes;
@@ -52,6 +113,7 @@ DirectTarget z80DirectTarget(std::span<const uint8_t> bytes,uint16_t pc)noexcept
     return {};
 }
 OperandInfo decodeCore(std::string_view core,std::span<const uint8_t> bytes,uint16_t pc,uint16_t after,uint8_t flags){
+    if(core=="nes")return decodeNes(bytes,pc,flags);
     if(core=="gameboy")return decode(bytes,pc,after,flags);
     (void)coreModel(core);
     OperandInfo d;d.reads=1u<<9;d.writes=(1u<<9)|(1u<<21); // PC and refresh

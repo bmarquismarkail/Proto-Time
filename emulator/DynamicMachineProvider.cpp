@@ -117,11 +117,13 @@ void registerDynamicMachineProviders(MachineRegistry& registry, const std::files
         for (std::uint32_t i=0;i<descriptor->provider_count;++i) {
             const auto p=descriptor->providers[i];
             if (p.struct_size!=sizeof(p) || p.abi_version!=TIME_MACHINE_RUNTIME_ABI_V2 || !p.create ||
-                p.frame_width!=160 || p.frame_height!=144 || !p.clock_hz || p.clock_hz>100000000 ||
+                !p.clock_hz || p.clock_hz>100000000 ||
                 p.region_count>64 || (p.region_count && !p.regions)) throw std::invalid_argument("machine runtime provider ABI rejected");
-            MachineDescriptor machine{bounded(p.id,64),bounded(p.display_name,128,false),160,144,bounded(p.family,64)};
+            MachineDescriptor machine{bounded(p.id,64),bounded(p.display_name,128,false),static_cast<int>(p.frame_width),static_cast<int>(p.frame_height),bounded(p.family,64)};
             // These are adapters for current families, even after future admission opens.
-            if (machine.familyId!="gameboy" && machine.familyId!="gamegear") throw std::invalid_argument("machine runtime family unavailable");
+            const auto& native = machineDescriptor(parseMachineKind(machine.familyId));
+            if (machine.defaultFrameWidth != native.defaultFrameWidth || machine.defaultFrameHeight != native.defaultFrameHeight)
+                throw std::invalid_argument("machine runtime dimensions mismatch");
             std::vector<std::string> labels;
             std::vector<IoRegionDescriptor> regions;
             for(std::uint32_t j=0;j<p.region_count;++j) {
@@ -152,11 +154,14 @@ void registerDynamicMachineProviders(MachineRegistry& registry, const std::files
     for (std::uint32_t i = 0; i < descriptor->provider_count; ++i) {
         const auto p = descriptor->providers[i];
         if (p.struct_size != sizeof(p) || p.abi_version != TIME_MACHINE_PROVIDER_ABI_V1 ||
-            !p.create || p.frame_width != 160 || p.frame_height != 144)
+            !p.create)
             throw std::invalid_argument("machine provider descriptor ABI rejected");
         MachineDescriptor machine{bounded(p.id, 64), bounded(p.display_name, 128, false),
             static_cast<int>(p.frame_width), static_cast<int>(p.frame_height), bounded(p.family, 64)};
-        // Version 1 constructs the two current hardware implementations; it does
+        const auto& native = machineDescriptor(parseMachineKind(machine.familyId));
+        if (machine.defaultFrameWidth != native.defaultFrameWidth || machine.defaultFrameHeight != native.defaultFrameHeight)
+            throw std::invalid_argument("machine provider dimensions mismatch");
+        // Version 1 constructs built-in hardware implementations; it does
         // not claim an independently authored CPU/device table is supported.
         const auto family = machine.familyId;
         staged.emplace_back(std::move(machine), [module, p, family] { return construct(module, p, family); });

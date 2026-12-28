@@ -1,4 +1,6 @@
 #include "Inspector.hpp"
+#include "cores/nes/Visual.hpp"
+#include "cores/nes/Ppu.hpp"
 #include "cores/gameboy/video/GameBoyVisualDebugAdapter.hpp"
 #include "cores/gamegear/GameGearVisualDebugAdapter.hpp"
 #include "machine/plugins/video/RealtimeVideoSurface.hpp"
@@ -6,8 +8,9 @@
 namespace BMMQ::RemoteVideo {
 using Json=nlohmann::json;
 bool Mailbox::publish(Snapshot&& value) noexcept {
-    if(value.frame.width!=160 || value.frame.height!=144 || value.frame.empty() || value.video.vram.size()>16384 || value.video.deviceState.size()>65536 ||
-       value.video.oam.size()>160 || value.video.deviceRegisters.size()>256) return false;
+    const bool nes=value.video.machineId=="nes";
+    if(value.frame.width!=(nes?256:160) || value.frame.height!=(nes?240:144) || value.frame.empty() || value.video.vram.size()>16384 || value.video.deviceState.size()>(nes?4+256*240*8+256*8192:65536) ||
+       value.video.oam.size()>(nes?256:160) || value.video.deviceRegisters.size()>256) return false;
     slots_[producer_]=std::move(value);
     const auto previous=shared_.exchange(std::uint8_t(128|producer_),std::memory_order_acq_rel);
     producer_=previous&3;
@@ -22,7 +25,7 @@ std::optional<Snapshot> Mailbox::consume() noexcept {
     return std::move(slots_[consumer_]);
 }
 Inspector::Inspector(std::string core):core_(std::move(core)) {
-    if(core_!="gameboy" && core_!="gamegear") throw std::invalid_argument("unsupported video core");
+    if(core_!="gameboy" && core_!="gamegear" && core_!="nes") throw std::invalid_argument("unsupported video core");
 }
 namespace {
 std::uint64_t integer(const Json& j,const char* key,std::uint64_t max) {
@@ -69,33 +72,39 @@ Debug::Command Inspector::command(const Json& j,std::uint32_t id) {
     return c;
 }
 Json Inspector::decode(const Snapshot& s,std::uint64_t drops) const {
-    const bool gg=core_=="gamegear";
-    if(s.video.machineId!=core_ || s.video.vram.size()!=(gg?16384u:8192u) || s.video.oam.size()!=160 ||
-       s.frame.contractVersion!=RealtimeVideoPacket::kContractVersion || s.frame.width!=160 || s.frame.height!=144 || s.frame.empty())
+    const bool gg=core_=="gamegear",nes=core_=="nes";
+    const int w=nes?256:160,h=nes?240:144;
+    if(s.video.machineId!=core_ || s.video.vram.size()!=(gg||nes?16384u:8192u) || s.video.oam.size()!=(nes?256:160) ||
+       s.frame.contractVersion!=RealtimeVideoPacket::kContractVersion || s.frame.width!=w || s.frame.height!=h || s.frame.empty())
         throw std::invalid_argument("invalid owned video snapshot");
-    std::vector<std::uint32_t> frame(23040);
-    if(!decodeVideoSurfaceToArgb(s.frame.surface,160,144,frame.data(),160)) throw std::invalid_argument("invalid frame encoding");
+    std::vector<std::uint32_t> frame(w*h);
+    if(!decodeVideoSurfaceToArgb(s.frame.surface,w,h,frame.data(),w)) throw std::invalid_argument("invalid frame encoding");
     const GB::GameBoyVisualDebugAdapter gbAdapter; const GameGearVisualDebugAdapter ggAdapter;
-    const IVisualDebugAdapter& adapter=gg?static_cast<const IVisualDebugAdapter&>(ggAdapter):static_cast<const IVisualDebugAdapter&>(gbAdapter);
-    const auto model=adapter.buildFrameModelFromState(s.video,{160,144});
-    if(!model || model->empty() || model->semantics.size()!=23040 || model->resources.size()>23040)throw std::invalid_argument("video semantic model unavailable");
+    const IVisualDebugAdapter& adapter=nes?NES::visualAdapter():gg?static_cast<const IVisualDebugAdapter&>(ggAdapter):static_cast<const IVisualDebugAdapter&>(gbAdapter);
+    const auto model=adapter.buildFrameModelFromState(s.video,{w,h});
+    if(!model || model->empty() || model->semantics.size()!=frame.size() || model->resources.size()>frame.size())throw std::invalid_argument("video semantic model unavailable");
     std::vector<std::uint32_t> palette;
     if(gg) {GameGearVDP vdp;vdp.importState(s.video.deviceState);const auto& cram=vdp.debugCram();
         for(unsigned i=0;i<32;++i)palette.push_back(0xff000000u|((cram[2*i]&15)*17<<16)|((cram[2*i]>>4)*17<<8)|((cram[2*i+1]&15)*17));
+    } else if(nes) {
+        auto ppu=std::make_unique<NES::Ppu>();
+        ppu->mask=s.video.deviceRegisters.at(1);
+        std::copy_n(s.video.vram.begin()+0x3f00,32,ppu->palette.begin());
+        for(unsigned i=0;i<32;++i)palette.push_back(ppu->color(i));
     } else palette={0xffe0f8d0,0xff88c070,0xff346856,0xff081820};
-    const unsigned count=gg?512:384, width=128,height=count/16*8;
+    const unsigned count=gg||nes?512:384, width=128,height=count/16*8;
     std::vector<std::uint32_t> tiles(width*height),spriteTiles(width*height);
     for(unsigned i=0;i<count;++i) {
-        VisualTileDecodeRequest request;request.tileIndex=i;request.tileAddress=gg?i*32:0x8000+i*16;request.paletteValue=s.video.bgp;request.paletteRegister="BGP";
+        VisualTileDecodeRequest request;request.tileIndex=i;request.tileAddress=gg?i*32:nes?i*16:0x8000+i*16;request.paletteValue=s.video.bgp;request.paletteRegister="BGP";
         const auto tile=adapter.decodeTile(s.video.vram,s.video.bgp,s.video.obp0,s.video.obp1,request);
         if(!tile || tile->pixels.size()!=64)throw std::invalid_argument("tile decoding unavailable");
         for(unsigned y=0;y<8;++y)for(unsigned x=0;x<8;++x) {
             auto color=tile->pixels[y*8+x];
-            if(!gg) color=(s.video.bgp>>(color*2))&3;
+            if(!gg && !nes) color=(s.video.bgp>>(color*2))&3;
             if(color>=palette.size())throw std::invalid_argument("tile palette out of bounds");
             const auto at=(i/16*8+y)*width+i%16*8+x;
             tiles[at]=palette[color];
-            spriteTiles[at]=gg?palette[color+16]:palette[color];
+            spriteTiles[at]=gg||nes?palette[color+16]:palette[color];
         }
     }
     Json sprites=s.video.oam;
@@ -105,13 +114,18 @@ Json Inspector::decode(const Snapshot& s,std::uint64_t drops) const {
         sprites=Json::array();for(unsigned i=0;i<64;++i)sprites.push_back({s.video.vram[(spriteBase+i)&0x3fff],
             s.video.vram[(spriteBase+128+i*2)&0x3fff],s.video.vram[(spriteBase+129+i*2)&0x3fff]});
     }
+    if(nes) {
+        sprites=Json::array();
+        for(unsigned i=0;i<256;i+=4)
+            sprites.push_back({s.video.oam[i],s.video.oam[i+3],s.video.oam[i+1],s.video.oam[i+2]});
+    }
     Json resources=Json::array(),semantics=Json::array();
     for(const auto& resource:model->resources) {const auto& d=resource.descriptor;
         resources.push_back({{"kind",visualResourceKindName(d.kind)},{"index",d.source.index},{"address",d.source.address},
-                            {"palette",d.source.paletteValue},{"label",d.source.label},{"sourceHash",toHexVisualHash(d.sourceHash)}});}
+                            {"bank",d.source.bank},{"palette",d.source.paletteValue},{"label",d.source.label},{"sourceHash",toHexVisualHash(d.sourceHash)}});}
     for(const auto& p:model->semantics)semantics.push_back(p.hasResource()?Json(p.resourceIndex):Json(nullptr));
     return {{"schemaVersion",1},{"core",core_},{"sequence",std::to_string(s.sequence)},{"cycles",std::to_string(s.cycles)},
-        {"droppedSnapshots",drops},{"cpu",reply(s.cpu)},{"frame",{{"width",160},{"height",144},{"rgba",pixels(frame)},
+        {"droppedSnapshots",drops},{"cpu",reply(s.cpu)},{"frame",{{"width",w},{"height",h},{"rgba",pixels(frame)},
         {"displayEnabled",s.frame.displayEnabled},{"inVBlank",s.frame.inVBlank}}},
         {"atlas",{{"width",width},{"height",height},{"tileCount",count},{"rgba",pixels(tiles)},{"rgbaSprite",pixels(spriteTiles)}}},
         {"paletteRgba",pixels(palette)},{"paletteRegisters",{s.video.bgp,s.video.obp0,s.video.obp1}},

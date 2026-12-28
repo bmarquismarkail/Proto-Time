@@ -67,6 +67,7 @@ struct Reply {
 class DebugService {
   Machine &machine_;
   IDebugMachineV1 &adapter_;
+  std::size_t pcIndex_{};
   DebugEngine engine_;
   Script::ScriptHookEngine scriptHooks_;
   Queue<Command, 32> requests_;

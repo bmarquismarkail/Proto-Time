@@ -14,14 +14,16 @@ function fixture(){
     const canvas={getContext:()=>gl,addEventListener:(key,value)=>listeners.set(key,value),removeEventListener:key=>listeners.delete(key)};
     return {gl,canvas,listeners,deleted,draws};
 }
-for(const core of ['gameboy','gamegear']){
+for(const core of ['gameboy','gamegear','nes']){
     const f=fixture(),p=new Pipeline(f.canvas),binding={core,romSha256:'a'.repeat(64),generation:'2'};
     p.apply(Pipeline.defaultSource,binding);const first=p.program;
     assert.throws(()=>p.apply('invalid',binding),/compile rejected/);assert.equal(p.program,first);assert(!f.deleted.includes(first));
     f.gl.rejectLink=true;assert.throws(()=>p.apply(Pipeline.defaultSource,binding),/link rejected/);assert.equal(p.program,first);f.gl.rejectLink=false;
     assert.throws(()=>p.apply('x'.repeat(16385),binding),/budget/);assert.equal(p.program,first);
     assert.throws(()=>p.apply(Pipeline.defaultSource,{...binding,core:'new-console'}),/binding/);
-    const rgba='112233ff'.repeat(160*144);assert(p.draw(rgba,binding));assert.deepEqual([...p.bytes.subarray(0,4)],[17,34,51,255]);
+    const [width,height]=core==='nes'?[256,240]:[160,144];
+    const rgba='112233ff'.repeat(width*height);assert(p.draw(rgba,binding));
+    assert.equal(f.canvas.width,width);assert.equal(f.canvas.height,height);assert.deepEqual([...p.bytes.subarray(0,4)],[17,34,51,255]);
     assert(!p.draw(rgba,{...binding,generation:'3'}));assert.match(p.error,/generation changed/);assert.throws(()=>p.draw('00',binding),/frame/);
     f.listeners.get('webglcontextlost')({preventDefault(){}});assert(!p.draw(rgba,binding));assert.throws(()=>p.apply(Pipeline.defaultSource,binding),/lost/);
     f.listeners.get('webglcontextrestored')();assert(p.draw(rgba,binding));assert.notEqual(p.program,first);
@@ -35,4 +37,4 @@ for(const core of ['gameboy','gamegear']){
     p.dispose();assert.equal(f.listeners.size,0);assert.equal(p.program,null);
 }
 assert.throws(()=>new Pipeline({getContext:()=>null}),/unavailable/);
-console.log('Both-core presentation staging, last-good shaders, bounded frames, lifecycle and reviewed annotations passed');
+console.log('Three-core presentation staging, last-good shaders, bounded frames, lifecycle and reviewed annotations passed');

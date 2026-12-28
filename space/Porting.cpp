@@ -1,4 +1,6 @@
 #include "Porting.hpp"
+#include "cores/nes/Cartridge.hpp"
+#include "cores/nes/Cpu.hpp"
 #include <algorithm>
 #include <charconv>
 #include <fstream>
@@ -26,6 +28,39 @@ Range range(const Json &r, uint64_t size) {
   need(n > 0 && a < size && n <= size - a, "invalid port byte range");
   return {a, a + n};
 }
+// Inventories partition the entire file. NES CPU code and symbols address
+// the PRG payload, independently of the file header, trainer and CHR payload.
+struct Layout {
+  std::string core;
+  uint64_t start = 0, size;
+  explicit Layout(const Json& descriptor)
+      : core(descriptor.at("core").get<std::string>()), size(counter(descriptor.at("size"))) {
+    (void)coreModel(core);
+    if (core != "nes") return;
+    start = counter(descriptor.at("prgOffset"));
+    const auto length = counter(descriptor.at("prgBytes"));
+    need((start == 16 || start == 528) && size >= start && length && !(length % 16384) &&
+         length <= size - start, "invalid NES PRG layout");
+    size = length;
+  }
+  bool matches(uint64_t a, uint64_t b, unsigned bank, unsigned address, bool code) const {
+    if (core == "nes" && (b <= start || a >= start + size))
+      return !code && bank == 0 && address == 0;
+    if (a < start || b > start + size) return false;
+    a -= start; b -= start;
+    if (a / 16384 != bank || (b - 1) / 16384 != bank) return false;
+    if (core == "nes") return address >= 32768 && address % 8192 == a % 8192;
+    if (core == "gameboy") return address == (bank ? 16384 : 0) + a % 16384;
+    return address < 49152 && address % 16384 == a % 16384;
+  }
+  const char* manifestKey() const { return core == "nes" ? "nes" : core == "gameboy" ? "gb" : "gg"; }
+  void verify(const std::vector<uint8_t>& bytes) const {
+    if (core != "nes") return;
+    NES::Cartridge cart;
+    cart.load(bytes);
+    need(start == ((bytes[6]&4) ? 528u : 16u) && size == cart.prgRom.size(), "incorrect NES PRG layout");
+  }
+};
 std::set<std::string> ids(const Json &a) {
   need(a.is_array(), "port collection must be an array");
   std::set<std::string> s;
@@ -80,13 +115,13 @@ void validatePorting(const Json &j) {
   hash(target.at("sha256"));
   need(source.at("sha256") == j.at("romSha256") &&
            source.at("core") == j.at("core") &&
-           ((source.at("core")=="gameboy"&&target.at("core")=="gamegear")||
-            (source.at("core")=="gamegear"&&target.at("core")=="gameboy")),
+           source.at("core") != target.at("core"),
        "port ROM/core mismatch");
   auto size = counter(source.at("size")), ts = counter(target.at("size"));
   need(size > 0 && size <= 64u * 1024u * 1024u && ts > 0 &&
            ts <= 64u * 1024u * 1024u,
        "invalid port ROM size");
+  const Layout src(source), dst(target);
   auto inv = ids(p.at("inventory")), contracts = ids(p.at("contracts"));
   need(p.at("requiredScenarios").is_array() && !p["requiredScenarios"].empty(),
        "missing required verification scenarios");
@@ -130,12 +165,13 @@ void validatePorting(const Json &j) {
   std::set<unsigned> banks;
   for (auto &bank : model["banks"]) {
     auto b = natural(bank, 4095);
-    need(b * uint64_t(16384) < size && banks.insert(b).second,
+    need(b * uint64_t(16384) < src.size && banks.insert(b).second,
          "invalid legal bank");
   }
   std::vector<Range> ranges;
   std::set<std::string> staticInstructions;
   std::set<uint64_t> entryLocations;
+  std::map<std::pair<unsigned,unsigned>,uint64_t> nesEntries;
   for (auto &r : p["inventory"]) {
     auto [a, b] = range(r, size);
     ranges.push_back({a, b});
@@ -148,9 +184,10 @@ void validatePorting(const Json &j) {
     need(r.at("evidence").is_array(), "inventory evidence must be an array");
     auto bank = natural(r.at("bank"), 4095),
          address = natural(r.at("address"), 65535);
-    need(a / 16384 == bank && (b - 1) / 16384 == bank &&
-             (source["core"]=="gameboy"?address == (bank ? 16384 : 0) + a % 16384:address<49152&&address%16384==a%16384),
+    need(src.matches(a,b,bank,address,kind=="code"),
          "invalid physical bank/address mapping");
+    if (src.core=="nes" && kind=="code")
+      need(b-a <= 65536-address, "NES code crosses CPU address space");
     need(r.at("instructions").is_array(), "invalid instruction inventory");
     uint64_t cursor = a;
     for (auto &i : r["instructions"]) {
@@ -169,11 +206,20 @@ void validatePorting(const Json &j) {
            "invalid inventory instruction bytes");
       auto location = counter(i.at("location"));
       entryLocations.insert(location);
+      if (src.core=="nes")
+        need(nesEntries.emplace(std::pair{bank,unsigned(address+x-a)},location).second,
+             "ambiguous NES bank/entry");
       need(location ==
-               ((uint64_t(1) << 32) | ((x / 16384) << 16) | (x % 16384)),
+               ((uint64_t(1) << 32) | (((x-src.start) / 16384) << 16) | ((x-src.start) % 16384)),
            "invalid inventory instruction location");
       auto identity = decimal(location) + ":" + hex;
-      if(source["core"]=="gamegear")identity+=":"+Json::array({Json{{"offset",0},{"location",decimal(location)},{"length",y-x}}}).dump();
+      // Older Game Boy ledgers predate fetch runs. New captures on all three
+      // machines bind identity to the contiguous backing of this region.
+      const auto runs=Json::array({Json{{"offset",0},{"location",decimal(location)},{"length",y-x}}});
+      if (i.contains("fetchBackings"))
+        need(i.at("fetchBackings")==runs, "invalid static fetch backing");
+      if(source["core"]!="gameboy" || i.contains("fetchBackings"))
+        identity+=":"+runs.dump();
       need(id == digest(std::span(
                      reinterpret_cast<const uint8_t *>(identity.data()),
                      identity.size())),
@@ -205,9 +251,13 @@ void validatePorting(const Json &j) {
                              address, 16);
     need(b.ec == std::errc{} && b.ptr == text.data() + colon &&
              a.ec == std::errc{} && a.ptr == text.data() + text.size() &&
-             banks.contains(bank) && (source["core"]=="gameboy"?(address<32768&&(bank?address>=16384:address<16384)):address<49152),
+             banks.contains(bank) && (src.core=="nes" ? (address>=32768 && address<=65535) : source["core"]=="gameboy"?(address<32768&&(bank?address>=16384:address<16384)):address<49152),
          "invalid model bank/entry");
-    auto location =
+    // MMC3 maps 8 KiB slots independently, so a CPU address alone cannot
+    // identify the upper or lower 8 KiB of a physical 16 KiB bank.
+    if (src.core=="nes")
+      need(nesEntries.contains({bank,address}), "unknown NES entry point");
+    auto location = src.core=="nes" ? nesEntries.at({bank,address}) :
         (uint64_t(1) << 32) | (uint64_t(bank) << 16) | (address & 16383);
     need(entryLocations.contains(location) && entries.insert(location).second,
          "unknown/duplicate model instruction entry");
@@ -233,9 +283,7 @@ void validatePorting(const Json &j) {
     need(m.at("evidence").is_array(), "invalid conversion evidence");
     for (auto &r : m["targets"]) {
       auto [a, b] = range(r, ts);
-      need(natural(r.at("bank"), 4095) == a / 16384 &&
-               (b - 1) / 16384 == a / 16384 &&
-               (target["core"]=="gameboy"?natural(r.at("address"),65535)==(a/16384?16384:0)+a%16384:(natural(r.at("address"),65535)<49152&&natural(r.at("address"),65535)%16384==a%16384)),
+      need(dst.matches(a,b,natural(r.at("bank"),4095),natural(r.at("address"),65535),false),
            "invalid target bank/address mapping");
       hash(r.at("sha256"));
     }
@@ -429,11 +477,14 @@ void verifyPortArtifacts(const Json &j, const std::filesystem::path &source,
            t.size() == counter(p["target"]["size"]) &&
            p["target"]["sha256"] == digest(t),
        "port artifact ROM mismatch");
+  const Layout src(p["source"]), dst(p["target"]);
+  src.verify(s);
+  dst.verify(t);
   auto build = bytes(source.parent_path() / "build.json");
   need(p["buildSha256"] == digest(build), "build manifest mismatch");
   auto manifest = Json::parse(build.begin(), build.end());
-  need(manifest.at("roms").at(p["source"]["core"]=="gameboy"?"gb":"gg").at("sha256") == p["source"]["sha256"] &&
-           manifest.at("roms").at(p["target"]["core"]=="gameboy"?"gb":"gg").at("sha256") == p["target"]["sha256"],
+  need(manifest.at("roms").at(src.manifestKey()).at("sha256") == p["source"]["sha256"] &&
+           manifest.at("roms").at(dst.manifestKey()).at("sha256") == p["target"]["sha256"],
        "build ROM identity mismatch");
   auto sources = manifest.at("sources").dump();
   need(p["sourceSha256"] ==
@@ -487,6 +538,7 @@ void verifyPortArtifacts(const Json &j, const std::filesystem::path &source,
           op == 0xFA)
         length = 3;
       if(j["porting"]["source"]["core"]=="gamegear")length=z80InstructionLength(std::span(s).subspan(x,y-x));
+      if(src.core=="nes")length=NES::decode(op).bytes;
       need(length == y - x, "inventory opcode boundary mismatch");
     }
     if (r["kind"] == "padding")

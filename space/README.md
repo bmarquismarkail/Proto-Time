@@ -1,15 +1,16 @@
-# S.P.A.C.E. on Game Boy and Game Gear
+# S.P.A.C.E. on Game Boy, Game Gear and NES
 
-S.P.A.C.E. captures Game Boy or Game Gear baseline execution into a ROM-bound analysis project.
+S.P.A.C.E. captures Game Boy, Game Gear or NES baseline execution into a ROM-bound analysis project.
 It provides a control-flow graph, current sparse block snapshots, observed
 register/memory dependencies, writer provenance, and paired exploration
 checkpoints. Exploration defaults to baseline execution; stage 3 adds an explicit
 snapshot execution mode with canonical write-through.
 
 Deterministic hardware-role analysis, frozen queries, source/symbol imports,
-evidence-linked purpose claims and bounded checkpoint exploration support both
-cores. Both directions have fixture-specific standalone port proofs, separate from
-general conversion completeness.
+evidence-linked purpose claims and bounded checkpoint exploration support all
+three cores. Game Boy and Game Gear have fixture-specific standalone port proofs
+in both directions. The [NES controller counter](../tests/fixtures/space/port-nes/README.md)
+checks four additional directions with a smaller behavioral contract.
 
 ## Build and try the original fixture
 
@@ -392,9 +393,9 @@ evidence loss remains in `gaps`. The offline viewer overlays captured instructio
 conversion and exposes full-ROM inventory and source/target contracts. Replacing
 a displayed revision remains explicit.
 
-## Two-core capture and completion program
+## Core selection and capture
 
-`time-space explore --core gameboy|gamegear` selects the machine family; omission
+`time-space explore --core gameboy|gamegear|nes` selects the machine family; omission
 retains Game Boy compatibility. New captures use project schema 2. Game Boy
 schema-1 projects and schema-1/2 paired checkpoints remain readable. New paired
 checkpoints use manifest schema 3 and bind core, ROM, machine, analysis history
@@ -410,10 +411,24 @@ identities. Inspection reads do not become execution evidence. In snapshot mode,
 RAM/register execution retains canonical port/device and retirement behavior;
 unsupported code backing, evidence loss and exhaustion explicitly pause.
 
-Port ledgers now accept either source family and require the other existing
-family as target. This enables reverse accounting, but does not by itself prove
-a reverse standalone ROM conversion. The existing forward proof remains its own
-ROM-bound acceptance artifact.
+On NES, the project digest covers the full iNES or NES 2.0 image. The register lanes are
+PC, S, A, X, Y and P. An instruction's fetch runs identify the actual PRG
+bytes after mapping. PRG backing locations use space 1, 16 KiB bank and
+in-bank offset measured from the first PRG byte. CPU RAM mirrors share the
+same 2 KiB in space 3. PRG RAM locations in space 3 identify a physical 8 KiB bank and
+an offset in the $6000–$7FFF range, even for RAM mapped above $8000. Snapshot reads use these physical suppliers while CPU bus accesses
+still drive peripheral timing. The hardware analysis distinguishes the PPU
+ports, APU, sprite DMA, mapper writes and controller reads. In particular,
+$4017 reads sample controller 2 and writes configure the APU frame counter.
+
+Port ledgers accept distinct source and target families. For NES descriptors,
+set `prgOffset` to `"16"` or `"528"` depending on trainer presence and
+`prgBytes` to the decimal PRG byte count as a string. Inventory offsets refer
+to the full file. Split header/trainer and CHR ranges from PRG ranges, with
+bank and address zero for these non-CPU ranges. PRG ranges identify a
+bank and CPU address. The build manifest key is `roms.nes`. Artifact checks
+validate this layout against the header, ROM digest and instruction bytes.
+Ledger acceptance alone does not establish a standalone conversion.
 
 ### Bounded automatic exploration
 
@@ -453,12 +468,12 @@ the viewer expose these metadata separately from observed hardware effects.
 Neither a label nor a reviewed meaning closes port completeness.
 
 The [versioned completion contract](../.internal/docs/time-feature-completion.md)
-tracks all remaining framework obligations and keeps third-family admission
-closed until source/build-bound automated and live evidence passes on both hosts.
+tracks the remaining automated and live framework obligations for each core.
 # Physical RAM snapshot identity
 
 Execution schema 3 keeps suppliers by physical storage. Work RAM/HRAM retains
-its canonical CPU address; cartridge storage uses indices starting at 65536.
+its canonical CPU address. Banked cartridge storage uses indices starting at 65536.
+NES PRG RAM uses its fixed 8 KiB CPU window.
 The core adapter binds those indices to bank and offset identities. Game Boy
 MBC2 mirrors share their 512-byte backing and retain the fixed upper read bits;
 RAM enable and RTC selection remain authoritative. Game Gear SRAM banks and

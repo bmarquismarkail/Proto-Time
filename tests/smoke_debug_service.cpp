@@ -3,6 +3,7 @@
 #endif
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include "machine/plugins/debug/DebugPlugin.hpp"
 #include "machine/plugins/debug/DebugService.hpp"
 #include "space/Capture.hpp"
@@ -232,6 +233,43 @@ int main() {
   BMMQ::GameGearMachine gamegear;
   gamegear.loadRom(gg);
   verify(gamegear, true);
+  {
+    BMMQ::NesMachine nes;
+    std::vector<std::uint8_t> image(16 + 32768);
+    const std::uint8_t header[] = {'N', 'E', 'S', 0x1a, 2};
+    std::copy(std::begin(header), std::end(header), image.begin());
+    image[16] = 0xea;
+    image[16 + 0x7ffd] = 0x80;
+    nes.loadRom(image);
+    DebugService debugger(nes);
+    Reply current{.generation = nes.observationGeneration(), .pauseId = 1};
+    current = call(debugger, {.operation = Operation::Inspect}, current);
+    assert(current.registers[0] == 0x8000 && current.codeBacking == nes.debugBacking(0x8000));
+    Command edit{.operation = Operation::Edit};
+    edit.editRegisters = true;
+    edit.registers = current.registers;
+    edit.registers[5] = 0x30;
+    edit.byteCount = 1;
+    edit.bytes[0] = {0x200, 0x42};
+    assert(call(debugger, edit, current).error == Error::Invalid);
+    std::uint8_t value;
+    assert(nes.debugPeek(0x200, value) && value != 0x42);
+    edit.registers[5] = 0x20;
+    edit.registers[3] = 0x100;
+    assert(call(debugger, edit, current).error == Error::Invalid);
+    edit.registers[3] = 0x7f;
+    current = call(debugger, edit, current);
+    assert(current.error == Error::None && current.registers[3] == 0x7f);
+    assert(nes.debugPeek(0xa00, value) && value == 0x42);
+    Command rules{.operation = Operation::Rules};
+    rules.breakCount = 1;
+    rules.breaks[0] = {0x8001, nes.debugBacking(0x8001), true};
+    current = call(debugger, rules, current);
+    assert(call(debugger, {.operation = Operation::Continue}, current).state == State::Running);
+    assert(debugger.run(2).progress.retiredInstructions == 1);
+    auto stopped = debugger.response();
+    assert(stopped && stopped->reason == Reason::Breakpoint && stopped->registers[0] == 0x8001);
+  }
   {
     BMMQ::GameGearMachine ports;
     auto portRom = gg;

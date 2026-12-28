@@ -3,6 +3,7 @@
 #endif
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include "machine/plugins/script/ScriptService.hpp"
 #include "space/Project.hpp"
 #include <cassert>
@@ -31,29 +32,44 @@ std::optional<Action> wait(ScriptService &service) {
   assert(false);
   return {};
 }
+struct ScriptTarget {
+  std::uint16_t ram;
+  std::uint16_t mirror;
+  const char *name;
+  std::uint16_t value;
+};
+ScriptTarget targetFor(std::string_view core) {
+  return core == "nes" ? ScriptTarget{0x0200, 0x0a00, "S", 123}
+                       : ScriptTarget{0xc000, 0xe000, "BC", 1234};
+}
 std::string recipe(std::string_view core) {
+  const auto target = targetFor(core);
   return Space::Json{
       {"schemaVersion", 1},
       {"core", core},
       {"actions",
-       {{{"operation", "register"}, {"name", "BC"}, {"value", 1234}},
-        {{"operation", "write"}, {"address", 49152}, {"value", 85}},
+       {{{"operation", "register"}, {"name", target.name}, {"value", target.value}},
+        {{"operation", "write"}, {"address", target.ram}, {"value", 85}},
         {{"operation", "report"}, {"text", "done"}}}}}
       .dump();
 }
 void verify(Machine &machine, std::string core) {
+  const auto target = targetFor(core);
+  const auto ram = std::to_string(target.ram);
+  const auto setup = "time.setreg('" + std::string(target.name) + "'," +
+                     std::to_string(target.value) + "); time.write8(" + ram + ",85); ";
   Debug::DebugService debugger(machine);
   auto &adapter = dynamic_cast<Debug::IDebugMachineV1 &>(machine);
   auto state =
       call(debugger,
            {.operation = Debug::Operation::Inspect,
-            .address = 0xc000,
+            .address = target.ram,
             .length = 256},
            {.generation = machine.observationGeneration(), .pauseId = 1});
   const auto original = adapter.debugRegisters();
   std::uint8_t originalByte;
-  assert(adapter.debugPeek(0xc000, originalByte));
-  Snapshot view{core, state, 0xc000};
+  assert(adapter.debugPeek(target.ram, originalByte));
+  Snapshot view{core, state, target.ram};
   Limits normal;
   if (const char *configured = std::getenv("TIME_SCRIPT_TEST_TIMEOUT_MS")) {
     const auto milliseconds = std::stoll(configured);
@@ -68,17 +84,13 @@ void verify(Machine &machine, std::string core) {
       source = recipe(core);
       break;
     case Language::Lua:
-      source = "time.setreg('BC',1234); time.write8(49152,85); "
-               "assert(time.read8(49152)==85); time.report('done')";
+      source = setup + "assert(time.read8(" + ram + ")==85); time.report('done')";
       break;
     case Language::Python:
-      source = "time.setreg('BC',1234)\ntime.write8(49152,85)\nassert "
-               "time.read8(49152)==85\ntime.report('done')";
+      source = setup + "assert time.read8(" + ram + ")==85; time.report('done')";
       break;
     case Language::JavaScript:
-      source =
-          "time.setreg('BC',1234); time.write8(49152,85); "
-          "if(time.read8(49152)!==85)throw Error('read'); time.report('done');";
+      source = setup + "if(time.read8(" + ram + ")!==85)throw Error('read'); time.report('done');";
       break;
     }
     if (!ScriptEngine::available(language)) {
@@ -93,10 +105,16 @@ void verify(Machine &machine, std::string core) {
       std::cerr << "runtime " << unsigned(language) << ": " << result.error
                 << '\n';
     assert(result.success && result.report == "done" &&
-           result.staged.byteCount == 1 && result.staged.registers[1] == 1234);
+           result.staged.byteCount == 1 && result.staged.registers[1] == target.value);
+    if (core == "nes") {
+      const auto invalidStatus = language == Language::File
+          ? R"({"schemaVersion":1,"core":"nes","actions":[{"operation":"register","name":"P","value":16}]})"
+          : "time.setreg('P',16)";
+      assert(!ScriptEngine::evaluate(language, invalidStatus, view, {true, true, true}, normal).success);
+    }
     assert(adapter.debugRegisters() == original);
     std::uint8_t value;
-    assert(adapter.debugPeek(0xc000, value) && value == originalByte);
+    assert(adapter.debugPeek(target.ram, value) && value == originalByte);
     auto denied = ScriptEngine::evaluate(language, source, view, {}, normal);
     assert(!denied.success && denied.permissionDenied);
     std::string fail, loop, heap;
@@ -105,15 +123,15 @@ void verify(Machine &machine, std::string core) {
       loop = recipe(core);
       heap = recipe(core);
     } else if (language == Language::Lua) {
-      fail = "time.write8(49152,42); error('failure')";
+      fail = "time.write8(" + ram + ",42); error('failure')";
       loop = "while true do end";
       heap = "local s=string.rep('x',1000000)";
     } else if (language == Language::Python) {
-      fail = "time.write8(49152,42)\nraise ValueError('failure')";
+      fail = "time.write8(" + ram + ",42)\nraise ValueError('failure')";
       loop = "while True: pass";
       heap = "s='x'*1000000";
     } else {
-      fail = "time.write8(49152,42); throw Error('failure')";
+      fail = "time.write8(" + ram + ",42); throw Error('failure')";
       loop = "for(;;){}";
       heap = "let a=[]; for(let i=0;i<1000000;i++)a.push(i);";
     }
@@ -144,7 +162,7 @@ void verify(Machine &machine, std::string core) {
   if (ScriptEngine::available(Language::Lua))
     assert(!ScriptEngine::evaluate(Language::Lua,
                                    "local x=setmetatable({}, "
-                                   "{__gc=function()time.write8(49152,1)end})",
+                                   "{__gc=function()time.write8(" + ram + ",1)end})",
                                    view, {true, true, true}, normal)
                 .success);
   if (ScriptEngine::available(Language::JavaScript)) {
@@ -207,9 +225,9 @@ void verify(Machine &machine, std::string core) {
   assert(state.error == Debug::Error::None &&
          service.acknowledge(action->ticket, state));
   assert(!service.acknowledge(action->ticket, state));
-  assert(adapter.debugRegisters()[1] == 1234);
+  assert(adapter.debugRegisters()[1] == target.value);
   std::uint8_t value;
-  assert(adapter.debugPeek(0xe000, value) && value == 85);
+  assert(adapter.debugPeek(target.mirror, value) && value == 85);
   view.state = state;
   view.state.length = 0;
   service.observe(view);
@@ -252,7 +270,7 @@ void verify(Machine &machine, std::string core) {
   state = *paused;
   auto edit =
       Debug::Command{.operation = Debug::Operation::Edit, .byteCount = 1};
-  edit.bytes[0] = {0xc000, 1};
+  edit.bytes[0] = {target.ram, 1};
   state = call(debugger, edit, state);
   assert(debugger.scriptHooks().invalidations() == 1);
   state = call(debugger, {.operation = Debug::Operation::Continue}, state);
@@ -271,6 +289,15 @@ int main() {
   BMMQ::GameGearMachine gg;
   gg.loadRom(rom);
   verify(gg, "gamegear");
+  std::vector<std::uint8_t> image(16 + 32768, 0xea);
+  std::fill_n(image.begin(), 16, 0);
+  const std::uint8_t header[] = {'N', 'E', 'S', 0x1a, 2};
+  std::copy(std::begin(header), std::end(header), image.begin());
+  image[16 + 0x7ffc] = 0;
+  image[16 + 0x7ffd] = 0x80;
+  BMMQ::NesMachine nes;
+  nes.loadRom(image);
+  verify(nes, "nes");
   std::cout << "owned scripting, atomic recipes, runtime budgets and live "
                "prepared hooks passed\n";
 }

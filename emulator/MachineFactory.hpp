@@ -16,6 +16,7 @@ namespace BMMQ {
 enum class MachineKind : std::uint8_t {
     GameBoy = 0,
     GameGear = 1,
+    Nes = 2,
 };
 
 struct MachineDescriptor {

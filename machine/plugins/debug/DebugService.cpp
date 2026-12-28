@@ -6,6 +6,7 @@ DebugService::DebugService(Machine &machine) : DebugService(machine, true) {}
 DebugService::DebugService(Machine &machine, bool recording)
     : machine_(machine), adapter_(dynamic_cast<IDebugMachineV1 &>(machine)), engine_(recording),
       generation_(machine.observationGeneration()) {
+  pcIndex_ = programCounterIndex(adapter_.debugRegisterNames());
   adapter_.connectDebugEngine(&engine_);
   engine_.boundary(generation_);
 }
@@ -40,7 +41,7 @@ Reply DebugService::snapshot(std::uint32_t id) const {
           .generation = generation_,
           .pauseId = pauseId_,
           .lost = engine_.lost(),
-          .codeBacking = adapter_.debugBacking(registers[5]),
+          .codeBacking = adapter_.debugBacking(registers[pcIndex_]),
           .rejectedActions = rejectedActions_,
           .requestOverflow = requestOverflow_.load(std::memory_order_relaxed),
           .registers = registers};
@@ -170,7 +171,7 @@ ExecutionSliceResult DebugService::run(std::uint64_t maxInstructions) {
     if (state_ != State::Running)
       break;
     const auto registers = adapter_.debugRegisters();
-    const auto pc = registers[5];
+    const auto pc = registers[pcIndex_];
     if (!skipBreakpoint_ && engine_.breakpoint(pc, adapter_.debugBacking(pc))) {
       stop(Reason::Breakpoint);
       break;
