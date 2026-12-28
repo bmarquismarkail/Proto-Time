@@ -48,23 +48,28 @@ int main()
     assert(backend.open(engine, {
         .requestedSampleRate = 48000,
         .callbackChunkSamples = 256,
+        .readyQueueChunks = 3,
         .channels = 1,
         .filePath = outputPath,
         .audioService = &service,
     }));
     assert(backend.ready());
 
+    // A finite two-block recording must drain without a third device callback's worth of input.
     std::vector<int16_t> samples(512, 0);
     for (std::size_t i = 0; i < samples.size(); ++i) {
         samples[i] = static_cast<int16_t>(i);
     }
     service.appendRecentPcm(samples, 1u);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    assert(service.transportStats().drainCallbackCount != 0u);
-    assert(service.transportStats().workerProducedBlocks != 0u);
+    for (int attempt = 0; attempt < 100 && service.transportStats().drainReadySamples < samples.size(); ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
 
     backend.close();
     assert(!backend.ready());
+    assert(service.transportStats().drainReadySamples == samples.size());
+    assert(service.transportStats().prefillTargetChunks == 2u);
+    assert(service.transportStats().readyQueueCapacityChunks == 3u);
 
     service.appendRecentPcm(samples, 2u);
     std::vector<int16_t> output(256, 123);
@@ -73,7 +78,7 @@ int main()
         assert(sample == 0);
     }
     assert(std::filesystem::exists(outputPath));
-    assert(std::filesystem::file_size(outputPath) > 0u);
+    assert(std::filesystem::file_size(outputPath) >= samples.size() * sizeof(int16_t));
     std::filesystem::remove(outputPath);
 
     assert(service.configureEngine({
