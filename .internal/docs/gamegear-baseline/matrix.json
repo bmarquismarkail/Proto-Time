@@ -2,9 +2,10 @@
   "schema": "proto-time-gamegear-acceptance-v1",
   "selected_master": "6e5ffd62ef6e20b8483aaf557b1653acc9927dd4",
   "candidate_source": "Uncommitted changes; source snapshot and binary hashes retained",
-  "baseline_completed_runs": 23,
+  "baseline_emulator_runs": 23,
+  "baseline_completed_runs": 22,
   "candidate_completed_runs": 9,
-  "protocol_note": "Baseline three120s per ROM plus two600s; candidate one120s per ROM plus two600s. Results are bounded Linux desktop evidence.",
+  "protocol_note": "Baseline had three 120s runs per ROM and two 600s soaks. Candidate had one 120s run per ROM and two 600s soaks. Failure counts include emulator diagnostics from the incomplete baseline capture.",
   "roms": [
     {
       "id": "sonic2",
@@ -60,7 +61,13 @@
           "input": "unverified",
           "timing": "fail"
         },
-        "completed_runs": 4,
+        "completed_runs": 3,
+        "incomplete_capture": {
+          "run": "megaman-soak",
+          "duration_seconds": 600,
+          "recording_seconds": 15.4,
+          "recorder_exit_code": 0
+        },
         "post_prime_underruns": 54,
         "zero_filled_samples": 27648,
         "after_startup_underruns": 50,

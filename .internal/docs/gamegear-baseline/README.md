@@ -11,7 +11,13 @@ The recorded campaign results, failures, candidate comparison and review blocker
 
 ## Reproduce
 
-From the repository root, verify HEAD is the intended remote `master`, then:
+Install WLA-DX with `wla-z80` and `wlalink` on `PATH` for both Game Gear fixture builds.
+Live collection requires SDL frontend/audio modules, local X11 or XWayland with
+X-Resource 1.2, libX11, libXRes, PulseAudio or PipeWire, `pactl`, `ffmpeg` with
+pulse and x11grab support, and Python 3. Use a trusted display and a sink reserved
+for the run. The monitor records every application routed to that sink.
+
+From the repository root, verify HEAD is the intended remote `master` and run the following commands.
 
 ```sh
 cmake -S . -B build-working
@@ -26,8 +32,6 @@ python3 tools/gamegear_baseline.py
 Run build/tests before collection; do not benchmark concurrently with compilation
 or smoke/performance tests. The full serial campaign takes at least 62 minutes:
 21 two-minute runs and two ten-minute soaks, plus capture/shutdown overhead.
-Requirements: live X11/XWayland, SDL frontend/audio modules, PulseAudio/PipeWire,
-`pactl`, `ffmpeg` with pulse and x11grab support, Python 3, and libX11.
 Long collections should be launched in an isolated process session and monitored through
 the retained logs/session JSON so an interactive terminal interruption does not discard
 the campaign. The collector also isolates each emulator and recorder process.
@@ -41,8 +45,14 @@ probe, which is not the complete campaign. `--prepare-only` captures provenance
 without launching devices. If a later network check is unavailable, explicitly pass
 `--master-verification <earlier-successful-session.json>` to reuse and retain the
 already captured remote-master verification for the same selected SHA. This does not
-claim a new remote fetch. `--kind candidate --baseline-session <baseline-directory>`
-records a separate candidate linked to the original evidence. Existing artifact directories are never reused.
+claim a new remote fetch. Existing artifact directories are never reused.
+
+For `--kind candidate --baseline-session <baseline-directory>`, each requested run
+needs a distinct completed baseline measurement with the same ROM hash, ordinary
+or soak scenario, duration, warmup, input script and checkpoints. A targeted rerun
+can use completed measurements from an interrupted session. A preparation-only
+session has no measurements. The candidate's `session.json` records the matching
+run directory and result hash for each comparison in `baseline_runs`.
 
 Use `--skip-soaks` for the three ordinary rounds and `--soaks-only --case sonic2
 --case megaman` for separate long-run collection. Soaks always last 600 seconds;
@@ -54,9 +64,15 @@ continues; the ordinary runs retain scrolling/directional coverage.
 Artifacts live under `build-working/gamegear-baseline/<sha>/<UTC-session>/`.
 Each run retains commands, actual scripted-event times, checkpoint PNGs, process
 and audio-capture logs, diagnostics and catch-up-event JSONL, exit codes, and a
-48 kHz stereo WAV captured from the selected physical sink's monitor. The monitor
-can include other applications; it establishes the host output route, not what a
-listener heard. No file-backend PCM is substituted for device capture.
+48 kHz stereo WAV captured from the selected physical sink's monitor. The collector
+checks the emulator's sink input after five seconds and every ten seconds thereafter.
+Each observation must match the monitored sink. The recording must have a readable
+final frame and cover the requested duration within the same two-second tolerance
+as the diagnostics. An intentional SIGINT can leave a valid recording with a
+nonzero recorder exit code. `result.json` reports emulator completion, checkpoint
+coverage, route verification, recording duration and audio capture completion
+separately. Missing evidence prevents the run from completing. Older sessions
+have only one route observation, which is checked when matching a baseline.
 
 The runner retains its own source, manifest, binary hashes, dirty diff, CMake cache,
 compiler/host/device identity and compile commands. A tooling-only dirty tree is
@@ -78,10 +94,12 @@ sleep, jitter, catch-up clamps, discarded cycles, frame age and presentation dat
 Any recorded post-prime underrun, zero-fill, or ready-queue drop marks audio as
 failed even when average speed is healthy. Missing metrics are not zero. Missing
 or incomplete evidence never passes. Rendering, audible output and physical input
-remain unverified until reviewed. Synthetic XSendEvent delivery is window-targeted
-and does not steal keyboard focus; successful delivery does not prove guest input
-handling. Capture images must confirm the intended gameplay checkpoint before a
-session can be described as a gameplay soak.
+remain unverified until reviewed. Before targeting synthetic input or screenshots,
+the collector checks the window owner's local PID through the X server. The
+window title and advertised PID alone cannot establish ownership. Successful
+XSendEvent delivery does not prove guest input handling. Capture images must
+confirm the intended gameplay checkpoint before a session can be described as
+a gameplay soak.
 
 Review startup, after-start, button1, directions and late images for corruption,
 scrolling, sprite priority and palette problems. Compare matching scene/phase
@@ -107,7 +125,8 @@ Genesis Plus GX library, records its hash/options, attaches a retropad explicitl
 and saves emulated-time checkpoint PNGs, audio, and active input-query counts.
 Its Sega Button1/Button2 mapping follows the core's retropad B/A mapping in the
 [Genesis Plus GX input adapter](https://github.com/libretro/Genesis-Plus-GX/blob/master/libretro/libretro.c).
-Reference audio is synthesized output, not device acceptance. Captured status means
-artifacts exist; it does not establish correctness or scene alignment. Earlier
+Reference audio is synthesized output. The helper exits unsuccessfully and lists
+`missing_checkpoints` in `result.json` if any requested PNG is absent. A complete
+set of captures still requires correctness and scene alignment review. Earlier
 setup/reference attempts remain available and must not be substituted for the
 final source/manifest-bound captures.

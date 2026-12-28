@@ -105,7 +105,7 @@ def run(core, case, out):
     for event in case['inputs']:
         actions.extend([(event['at'], event['key'], True), (event['at'] + event['hold'], event['key'], False)])
     actions.sort()
-    checkpoints = list(case['checkpoints']); results = []
+    checkpoints = sorted(case['checkpoints'], key=lambda c: c['at']); results = []
     for frame in range(round(max(c['at'] for c in checkpoints) * av.timing.fps) + 2):
         seconds = frame / av.timing.fps
         while actions and actions[0][0] <= seconds:
@@ -116,16 +116,22 @@ def run(core, case, out):
         while checkpoints and checkpoints[0]['at'] <= seconds:
             checkpoint = checkpoints.pop(0)
             if video:
-                capture(out / (checkpoint['name'] + '.png'))
-                results.append(dict(name=checkpoint['name'], frame=frame, emulated_seconds=seconds, width=video[0], height=video[1]))
+                path = out / (checkpoint['name'] + '.png')
+                capture(path)
+                if path.is_file() and path.stat().st_size:
+                    results.append(dict(name=checkpoint['name'], frame=frame, emulated_seconds=seconds, width=video[0], height=video[1]))
     with wave.open(str(out / 'reference.wav'), 'wb') as wav:
         wav.setnchannels(2); wav.setsampwidth(2); wav.setframerate(round(av.timing.sample_rate))
         wav.writeframes(audio)
+    captured = {c['name'] for c in results}
+    missing = [c['name'] for c in case['checkpoints'] if c['name'] not in captured]
     result = dict(scenario=case, runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), core=info.name.decode(), version=info.version.decode(), core_sha256=hashlib.sha256(core.read_bytes()).hexdigest(),
                   rom_sha256=case['sha256'], fps=av.timing.fps, sample_rate=av.timing.sample_rate, options=served,
-                  input_queries=input_queries, input_active=input_active, checkpoints=results, alignment='emulated time; wall-time captures require scene/phase review', status='captured')
+                  input_queries=input_queries, input_active=input_active, checkpoints=results, missing_checkpoints=missing,
+                  alignment='emulated time; wall-time captures require scene/phase review', status='incomplete' if missing else 'captured')
     (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     lib.retro_unload_game(); lib.retro_deinit()
+    return 1 if missing else 0
 
 
 if __name__ == '__main__':
@@ -136,4 +142,4 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     case = next(c for c in json.loads(args.manifest.read_text())['cases'] if c['id'] == args.case)
-    run(args.core, case, args.output.resolve())
+    raise SystemExit(run(args.core, case, args.output.resolve()))

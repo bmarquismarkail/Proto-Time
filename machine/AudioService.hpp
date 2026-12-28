@@ -26,6 +26,7 @@ struct AudioOutputTransportConfig {
     uint8_t channelCount = 1;
     std::size_t callbackChunkSamples = 256;
     std::size_t readyQueueChunks = 3;
+    std::size_t prefillTargetChunks = 3;
 };
 
 struct AudioOutputTransportStats {
@@ -223,6 +224,7 @@ public:
         config.channelCount = std::max<uint8_t>(config.channelCount, 1u);
         config.callbackChunkSamples = std::max<std::size_t>(config.callbackChunkSamples, 1u);
         config.readyQueueChunks = std::max<std::size_t>(config.readyQueueChunks, 1u);
+        config.prefillTargetChunks = std::clamp<std::size_t>(config.prefillTargetChunks, 1u, config.readyQueueChunks);
 
         outputTransportConfig_ = config;
         readyBlocks_.assign(config.readyQueueChunks + 1u, ReadyBlock{});
@@ -583,8 +585,10 @@ public:
         stats.readyQueueEmptyCount = transportReadyQueueEmptyCount_.load(std::memory_order_relaxed);
         stats.readyQueueDrainOccupancyDepthLast = transportReadyQueueDrainOccupancyDepthLast_.load(std::memory_order_relaxed);
         stats.readyQueueDrainOccupancyHighWaterChunks = transportReadyQueueDrainOccupancyHighWaterChunks_.load(std::memory_order_relaxed);
-        stats.readyQueueDrainOccupancyLowWaterChunks = transportReadyQueueDrainOccupancyLowWaterChunks_.load(std::memory_order_relaxed);
         stats.readyQueueDrainOccupancySampleCount = transportReadyQueueDrainOccupancySampleCount_.load(std::memory_order_relaxed);
+        if (stats.readyQueueDrainOccupancySampleCount != 0u) {
+            stats.readyQueueDrainOccupancyLowWaterChunks = transportReadyQueueDrainOccupancyLowWaterChunks_.load(std::memory_order_relaxed);
+        }
         stats.readyQueueDrainOccupancyUnder1ChunkCount = transportReadyQueueDrainOccupancyUnder1ChunkCount_.load(std::memory_order_relaxed);
         stats.readyQueueDrainOccupancy1ChunkCount = transportReadyQueueDrainOccupancy1ChunkCount_.load(std::memory_order_relaxed);
         stats.readyQueueDrainOccupancy2ChunksCount = transportReadyQueueDrainOccupancy2ChunksCount_.load(std::memory_order_relaxed);
@@ -938,8 +942,7 @@ private:
 
     [[nodiscard]] std::size_t prefillTargetChunks() const noexcept
     {
-        const auto capacity = readyBlocks_.empty() ? 0u : readyBlocks_.size() - 1u;
-        return std::min<std::size_t>(3u, capacity);
+        return readyBlocks_.empty() ? 0u : outputTransportConfig_.prefillTargetChunks;
     }
 
     void maybeMarkTransportPrimed(std::size_t depth) noexcept
@@ -1065,7 +1068,6 @@ private:
         // T2.2 Phase 2: FIFO occupancy at drain callback tick
         transportReadyQueueDrainOccupancyDepthLast_.store(0u, std::memory_order_relaxed);
         transportReadyQueueDrainOccupancyHighWaterChunks_.store(0u, std::memory_order_relaxed);
-        transportReadyQueueDrainOccupancyLowWaterChunks_.store(0u, std::memory_order_relaxed);
         transportReadyQueueDrainOccupancySampleCount_.store(0u, std::memory_order_relaxed);
         transportReadyQueueDrainOccupancyUnder1ChunkCount_.store(0u, std::memory_order_relaxed);
         transportReadyQueueDrainOccupancy1ChunkCount_.store(0u, std::memory_order_relaxed);
@@ -1117,6 +1119,7 @@ private:
         }
         const auto readyQueueCapacity = readyBlocks_.empty() ? 0u : (readyBlocks_.size() - 1u);
         transportReadyQueueLowWaterChunks_.store(readyQueueCapacity, std::memory_order_relaxed);
+        transportReadyQueueDrainOccupancyLowWaterChunks_.store(readyQueueCapacity, std::memory_order_relaxed);
         transportWorkerWakeSourceBufferedSamplesLowWater_.store(
             engine_.bufferCapacitySamples(), std::memory_order_relaxed);
     }

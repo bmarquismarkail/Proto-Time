@@ -15,11 +15,14 @@ from pathlib import Path
 import platform
 import signal
 import statistics
+import struct
 import subprocess
 import time
+import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 CLOCK_HZ = 3579545
+CAPTURE_TOLERANCE_SECONDS = 2
 
 
 def sha(path):
@@ -63,10 +66,25 @@ class Event(C.Union):
     _fields_ = [('key', KeyEvent), ('pad', C.c_long * 24)]
 
 
+class ClientIdSpec(C.Structure):
+    _fields_ = [('client', C.c_ulong), ('mask', C.c_uint)]
+
+
+class ClientIdValue(C.Structure):
+    _fields_ = [('spec', ClientIdSpec), ('length', C.c_long), ('value', C.c_void_p)]
+
+
 class XWindow:
-    """Only sends events to the window belonging to the child PID; never grabs focus."""
+    """Use the X server's local client PID to verify ownership before targeting a window."""
     def __init__(self):
         self.x = C.CDLL('libX11.so.6')
+        self.res = C.CDLL('libXRes.so.1')
+        self.res.XResQueryVersion.argtypes = [C.c_void_p, C.POINTER(C.c_int), C.POINTER(C.c_int)]
+        self.res.XResQueryClientIds.argtypes = [C.c_void_p, C.c_long, C.POINTER(ClientIdSpec),
+                                              C.POINTER(C.c_long), C.POINTER(C.POINTER(ClientIdValue))]
+        self.res.XResGetClientPid.argtypes = [C.POINTER(ClientIdValue)]
+        self.res.XResClientIdsDestroy.argtypes = [C.c_long, C.POINTER(ClientIdValue)]
+        self.res.XResClientIdsDestroy.restype = None
         specs = {
             'XOpenDisplay': ([C.c_char_p], C.c_void_p),
             'XDefaultRootWindow': ([C.c_void_p], C.c_ulong),
@@ -90,6 +108,11 @@ class XWindow:
         self.display = self.x.XOpenDisplay(None)
         if not self.display:
             raise RuntimeError('Live X11 display unavailable; refusing dummy/headless substitution')
+        major, minor = C.c_int(), C.c_int()
+        self.res.XResQueryVersion(self.display, C.byref(major), C.byref(minor))
+        if (major.value, minor.value) < (1, 2):
+            self.close()
+            raise RuntimeError('X-Resource 1.2 required to verify emulator window ownership')
         # Desktop windows can disappear during PID discovery. X errors must not
         # terminate the collector or discard already written evidence.
         self.error_count = 0
@@ -106,8 +129,21 @@ class XWindow:
         if self.display:
             self.x.XCloseDisplay(self.display); self.display = None
 
-    def find(self, pid, window=None):
-        window = self.root if window is None else window
+    def owner_pid(self, window):
+        spec = ClientIdSpec(window, 1 << 1)  # XRES_CLIENT_ID_PID_MASK
+        count = C.c_long()
+        ids = C.POINTER(ClientIdValue)()
+        self.res.XResQueryClientIds(self.display, 1, C.byref(spec), C.byref(count), C.byref(ids))
+        if not ids:
+            return None
+        try:
+            if count.value == 1:
+                return self.res.XResGetClientPid(ids)
+        finally:
+            self.res.XResClientIdsDestroy(count, ids)
+
+    def has_emulator_properties(self, window, pid):
+        """Both the title and _NET_WM_PID are client-supplied hints."""
         actual = C.c_ulong(); fmt = C.c_int(); n = C.c_ulong(); remain = C.c_ulong()
         data = C.POINTER(C.c_ubyte)()
         result = self.x.XGetWindowProperty(self.display, window, self.atom, 0, 1, 0, 0,
@@ -122,7 +158,13 @@ class XWindow:
             if self.x.XFetchName(self.display, window, C.byref(name)) and name:
                 title = name.value.decode(errors='replace')
                 self.x.XFree(name)
-                if title.startswith('Proto-Time - '): return window
+                return title.startswith('Proto-Time - ')
+        return False
+
+    def find(self, pid, window=None):
+        window = self.root if window is None else window
+        if self.has_emulator_properties(window, pid) and self.owner_pid(window) == pid:
+            return window
         root = C.c_ulong(); parent = C.c_ulong(); count = C.c_uint()
         children = C.POINTER(C.c_ulong)()
         if self.x.XQueryTree(self.display, window, C.byref(root), C.byref(parent),
@@ -245,19 +287,68 @@ def check_button_images(meta):
             'physical_keyboard': 'unverified', 'observations': observations}
 
 
-def assess_run(meta, samples, errors, log, duration):
+def pulse_entries(snapshot):
+    if snapshot.get('exit_code') != 0:
+        return []
+    try:
+        entries = json.loads(snapshot.get('stdout', ''))
+    except (TypeError, ValueError):
+        return []
+    return entries if isinstance(entries, list) and all(isinstance(e, dict) for e in entries) else []
+
+
+def recording_seconds(path):
+    """Check the last advertised frame too, so a truncated WAV cannot pass by its header."""
+    try:
+        if not path.is_file():
+            return None
+        with wave.open(str(path), 'rb') as wav:
+            frames = wav.getnframes()
+            if wav.getframerate() != 48000 or wav.getnchannels() != 2 or not frames:
+                return None
+            wav.setpos(frames - 1)
+            if len(wav.readframes(1)) != 2 * wav.getsampwidth():
+                return None
+            return frames / wav.getframerate()
+    except (OSError, EOFError, ValueError, RuntimeError, struct.error, wave.Error):
+        return None
+
+
+def assess_audio_capture(meta, recording, sinks):
+    sink = meta.get('environment', {}).get('PULSE_SINK')
+    index = next((s.get('index') for s in pulse_entries(sinks) if s.get('name') == sink), None)
+    # Older sessions retained just the first matching process stream.
+    first = [s.get('sink') for s in meta.get('device_stream', [])]
+    checks = meta.get('device_route_checks', [])
+    route_ok = bool(sink and index is not None and first and all(i == index for i in first)
+                    and all(c['sinks'] and all(i == index for i in c['sinks']) for c in checks))
+    seconds = recording_seconds(recording)
+    code = meta.get('recorder_exit_code')
+    # ffmpeg can exit with 255 on the collector's intentional SIGINT.
+    stopped_ok = code == 0 or (code in (255, -signal.SIGINT) and meta.get('recorder_interrupted', True))
+    complete = (route_ok and stopped_ok and seconds is not None
+                and abs(seconds - meta['duration_seconds']) <= CAPTURE_TOLERANCE_SECONDS)
+    return dict(route_verified=route_ok, recording_seconds=seconds, audio_capture_complete=complete)
+
+
+def assess_run(meta, samples, errors, log, recording, sinks):
+    duration = meta['duration_seconds']
     last = samples[-1] if samples else {}
-    live = bool(meta.get('window_id') and meta.get('device_stream')
+    live = bool(meta.get('window_id')
                 and 'Audio output: SDL2 audio output module' in log
                 and get(last, 'audio.drain.callback_count')
                 and get(last, 'video.frames_presented'))
     captures = meta.get('checkpoints', [])
     expected = {c['name'] for c in meta['case']['checkpoints'] if c['at'] < duration}
     captures_ok = bool(expected) and expected == {c['name'] for c in captures}
-    captures_ok = captures_ok and all(c['capture'].get('exit_code') == 0 and Path(c['path']).is_file() for c in captures)
-    complete = bool(captures_ok and meta.get('reached_duration') and meta.get('exit_code') == 0
-                    and live and not errors and last.get('host_elapsed_ns', 0) / 1e9 >= duration - 2)
-    return live, complete
+    captures_ok = captures_ok and all(c['capture'].get('exit_code') == 0
+                                      and (recording.parent / (c['name'] + '.png')).is_file() for c in captures)
+    emulator_ok = bool(meta.get('reached_duration') and meta.get('exit_code') == 0 and live and not errors
+                       and last.get('host_elapsed_ns', 0) / 1e9 >= duration - CAPTURE_TOLERANCE_SECONDS)
+    audio = assess_audio_capture(meta, recording, sinks)
+    return dict(**audio, emulator_complete=emulator_ok, checkpoints_complete=captures_ok,
+                live_device_evidence=live and audio['route_verified'],
+                complete=emulator_ok and captures_ok and audio['audio_capture_complete'])
 
 
 def stop(process):
@@ -266,6 +357,8 @@ def stop(process):
         try: process.wait(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill(); process.wait()
+        return True
+    return False
 
 
 def prepare_case(case, duration, index):
@@ -287,26 +380,77 @@ def prepare_case(case, duration, index):
     return case
 
 
-def run_case(case, duration, index, directory, emulator, x, sink):
+def match_baseline_runs(directory, baseline, runs):
+    """Pair each requested run with a distinct, completed measurement of the same scenario."""
+    if baseline.get('kind') != 'baseline' or not baseline.get('commit'):
+        raise ValueError('Comparison requires a baseline session with a source commit')
+    if baseline.get('status') in ('prepared', 'unavailable'):
+        raise ValueError('Baseline session has no collected measurements')
+    comparisons = {}
+    used = set()
+    for case, index, duration in runs:
+        scenario = prepare_case(case, duration, index)
+        candidate = f'{case["id"]}-{index}'
+        for result in baseline.get('results', []):
+            run = str(result.get('run'))
+            name = f'{case["id"]}-{run}'
+            if (name in used or result.get('case_id') != case['id'] or result.get('complete') is not True
+                    or (run != 'soak' and not run.isdecimal()) or (run == 'soak') != (index == 'soak')):
+                continue
+            folder = directory / name
+            result_path = folder / 'result.json'
+            try:
+                if json.loads(result_path.read_text()) != result:
+                    continue
+                meta = json.loads((folder / 'metadata.json').read_text())
+            except (OSError, ValueError):
+                continue
+            saved = meta.get('case', {})
+            if (meta.get('duration_seconds') != duration or meta.get('warmup_seconds') != 10
+                    or any(saved.get(k) != scenario[k] for k in ('id', 'sha256', 'inputs', 'checkpoints'))
+                    or saved.get('identity', {}).get('sha256') != case['sha256']):
+                continue
+            # Recheck the preserved artifacts, including sessions collected before WAV validation.
+            try:
+                samples, errors = read_samples(folder / 'diagnostics.jsonl')
+                log = (folder / 'process.log').read_text()
+                assessment = assess_run(meta, samples, errors, log, folder / 'device-monitor.wav', baseline.get('sinks', {}))
+            except (OSError, ValueError):
+                continue
+            if len(samples) != result.get('sample_count') or not assessment['complete']:
+                continue
+            comparisons[candidate] = dict(case_id=case['id'], run=run, duration_seconds=duration,
+                                          artifact_dir=str(folder.resolve()), result_sha256=sha(result_path))
+            used.add(name)
+            break
+        else:
+            raise ValueError(f'No complete matching baseline run for {candidate} ({duration:g}s)')
+    return comparisons
+
+
+def run_case(case, duration, index, directory, emulator, x, sink, sinks):
     case = prepare_case(case, duration, index)
     out = directory / f'{case["id"]}-{index}'
     out.mkdir()  # Never overwrite an earlier attempt.
     diag = out / 'diagnostics.jsonl'
+    recording = out / 'device-monitor.wav'
     args = [str(emulator), '--core', 'gamegear', '--rom', case['identity']['path'],
             '--frontend', 'sdl', '--cpu-mode', 'baseline', '--timing-profile', 'balanced',
             '--speed', '1', '--audio-backend', 'sdl', '--scale', '3',
             '--diagnostics-report', str(diag), '--diagnostics-interval-ms', '1000']
     env = os.environ.copy()
     env.update(SDL_VIDEODRIVER='x11', SDL_AUDIODRIVER='pulseaudio')
-    if sink: env['PULSE_SINK'] = sink
+    env['PULSE_SINK'] = sink
     meta = {'case': case, 'command': args, 'duration_seconds': duration,
             'warmup_seconds': 10, 'initial_load_average': os.getloadavg(), 'environment': {k: env.get(k) for k in
             ('DISPLAY', 'WAYLAND_DISPLAY', 'SDL_VIDEODRIVER', 'SDL_AUDIODRIVER', 'PULSE_SINK')},
-            'input_route': 'XSendEvent to emulator PID window; synthetic, not physical',
+            'input_route': 'Synthetic XSendEvent to window verified by X-Resource client PID',
             'audio_capture_route': f'PulseAudio/PipeWire sink monitor {sink}.monitor; shared sink, may include other apps',
+            'device_route_checks': [],
             'events': [], 'checkpoints': [], 'started_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
     write_json(out / 'metadata.json', meta)
     started = time.monotonic(); process = None; recorder = None; window = None; held = set()
+    next_route_check = 5
     actions = []
     for item in case['inputs']:
         actions.extend([(item['at'], 'key', item['key'], True),
@@ -317,19 +461,18 @@ def run_case(case, duration, index, directory, emulator, x, sink):
     try:
         with (out / 'process.log').open('w') as log, (out / 'audio-capture.log').open('w') as audio_log:
             process = subprocess.Popen(args, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-            if sink:
-                recorder = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'warning', '-f', 'pulse',
-                    '-i', sink + '.monitor', '-t', str(duration), '-ac', '2', '-ar', '48000',
-                    str(out / 'device-monitor.wav')], stdout=audio_log, stderr=subprocess.STDOUT, start_new_session=True)
+            recorder = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'warning', '-f', 'pulse',
+                '-i', sink + '.monitor', '-t', str(duration), '-ac', '2', '-ar', '48000',
+                str(recording)], stdout=audio_log, stderr=subprocess.STDOUT, start_new_session=True)
             while process.poll() is None and time.monotonic() - started < duration:
                 elapsed = time.monotonic() - started
-                if elapsed >= 5 and 'device_stream' not in meta:
-                    streams = command(['pactl', '-f', 'json', 'list', 'sink-inputs'])
-                    try:
-                        meta['device_stream'] = [entry for entry in json.loads(streams.get('stdout', '[]'))
-                            if str(entry.get('properties', {}).get('application.process.id')) == str(process.pid)]
-                    except ValueError:
-                        meta['device_stream'] = []
+                if elapsed >= next_route_check:
+                    streams = pulse_entries(command(['pactl', '-f', 'json', 'list', 'sink-inputs']))
+                    matches = [s for s in streams
+                               if str(s.get('properties', {}).get('application.process.id')) == str(process.pid)]
+                    meta.setdefault('device_stream', matches)
+                    meta['device_route_checks'].append(dict(seconds=elapsed, sinks=[s.get('sink') for s in matches]))
+                    next_route_check = elapsed + 10
                     write_json(out / 'metadata.json', meta)
                 # SDL can replace its startup window when the renderer initializes.
                 # Refresh the PID/title match instead of retaining that stale XID.
@@ -355,21 +498,20 @@ def run_case(case, duration, index, directory, emulator, x, sink):
             meta['reached_duration'] = time.monotonic() - started >= duration
     finally:
         if process:
-            if process.poll() is None and window:
+            if process.poll() is None and window and held and x.owner_pid(window) == process.pid:
                 for key in held: x.key(window, key, False)
             stop(process)
-        if recorder: stop(recorder)
+        if recorder: meta['recorder_interrupted'] = stop(recorder)
         meta.update(elapsed_seconds=time.monotonic() - started,
                     exit_code=process.returncode if process else None, window_id=window,
                     recorder_exit_code=recorder.returncode if recorder else None)
         write_json(out / 'metadata.json', meta)
     samples, errors = read_samples(diag)
     log = (out / 'process.log').read_text()
-    live, complete = assess_run(meta, samples, errors, log, duration)
-    report = summarize(samples, 10, complete)
+    assessment = assess_run(meta, samples, errors, log, recording, sinks)
+    report = summarize(samples, 10, assessment['complete'])
     report['automated_input_check'] = check_button_images(meta)
-    report.update(case_id=case['id'], run=index, artifact_dir=str(out), complete=complete,
-                  live_device_evidence=live, diagnostics_errors=errors,
+    report.update(case_id=case['id'], run=index, artifact_dir=str(out), **assessment, diagnostics_errors=errors,
                   remaining_actions=actions, sample_count=len(samples))
     write_json(out / 'result.json', report)
     return report
@@ -384,6 +526,8 @@ def write_matrix(output, session):
         runs = [r for r in session['results'] if r['case_id'] == case['id']]
         expected = (int(case.get('soak', False)) if session['parameters'].get('soaks_only') else
                     session['parameters']['repetitions'] + int(case.get('soak', False) and not session['parameters']['skip_soaks']))
+        if expected == 0:
+            continue
         states = {}
         for field in ('rendering', 'audio', 'input', 'timing'):
             vals = [r['statuses'][field] for r in runs]
@@ -411,18 +555,28 @@ def main():
     args = parser.parse_args()
     if args.soaks_only and args.skip_soaks: parser.error('--soaks-only and --skip-soaks are mutually exclusive')
     if args.duration <= 10 or args.repetitions < 1: parser.error('duration must exceed 10s and repetitions must be positive')
-    baseline = None
-    if args.kind == 'candidate':
-        if not args.baseline_session:
-            parser.error('candidate requires --baseline-session pointing to preserved baseline evidence')
-        baseline = json.loads((args.baseline_session / 'session.json').read_text())
-        if baseline.get('kind') != 'baseline': parser.error('comparison session must be a baseline')
     runtime_changes = command(['git', 'diff', 'HEAD', '--name-only', '--', '*.cpp', '*.hpp', '*.h', '*.c'])['stdout'].strip()
     if args.kind == 'baseline' and runtime_changes:
         parser.error('baseline refuses changed emulator/runtime source: ' + runtime_changes)
     manifest = json.loads(args.manifest.read_text())
     cases = [c.copy() for c in manifest['cases'] if not args.case or c['id'] in args.case]
     if not cases or set(args.case) - {c['id'] for c in cases}: parser.error('Unknown or empty case selection')
+    if args.soaks_only:
+        cases = [c for c in cases if c.get('soak')]
+    runs = [] if args.soaks_only else [(c, str(i + 1), args.duration) for i in range(args.repetitions) for c in cases]
+    if not args.skip_soaks:
+        runs += [(c, 'soak', 600) for c in cases if c.get('soak')]
+    if not runs: parser.error('No eligible soak cases selected')
+    baseline = None
+    comparisons = {}
+    if args.kind == 'candidate':
+        if not args.baseline_session:
+            parser.error('candidate requires --baseline-session pointing to preserved baseline evidence')
+        try:
+            baseline = json.loads((args.baseline_session / 'session.json').read_text())
+            comparisons = match_baseline_runs(args.baseline_session, baseline, runs)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     commit = command(['git', 'rev-parse', 'HEAD'])['stdout'].strip()
     verification = None
     if args.master_verification:
@@ -463,6 +617,7 @@ def main():
                     'master_verification': str(args.master_verification) if args.master_verification else None},
                 'cases': cases, 'results': [], 'kind': args.kind, 'status': 'prepared',
                 'baseline_commit': baseline['commit'] if baseline else commit,
+                'baseline_runs': comparisons,
                 'protocol': 'soaks-only' if args.soaks_only else 'full' if args.duration == 120 and args.repetitions == 3 and not args.skip_soaks and len(cases) == len(manifest['cases']) else 'probe/subset'}
     (output / 'CMakeCache.txt').write_bytes((ROOT / 'build-working/CMakeCache.txt').read_bytes())
     (output / 'compile_commands.json').write_bytes((ROOT / 'build-working/compile_commands.json').read_bytes())
@@ -478,27 +633,26 @@ def main():
     print(str(output), flush=True)
     if args.prepare_only: return 0
     try:
+        sink_info = command(['pactl', 'get-default-sink'])
+        sink = sink_info.get('stdout', '').strip() if sink_info.get('exit_code') == 0 else ''
+        if not sink or not any(s.get('name') == sink and s.get('index') is not None
+                               for s in pulse_entries(metadata['sinks'])):
+            raise RuntimeError('Cannot identify the default audio sink for monitor recording')
         x = XWindow()
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, AttributeError) as error:
         metadata['status'] = 'unavailable'
         metadata['error'] = str(error)
         write_json(output / 'session.json', metadata)
         write_matrix(output, metadata)
         return 1
-    sink_info = command(['pactl', 'get-default-sink'])
-    sink = sink_info.get('stdout', '').strip() if sink_info.get('exit_code') == 0 else ''
     try:
-        runs = [] if args.soaks_only else [(c, str(i + 1), args.duration) for i in range(args.repetitions) for c in cases]
-        if not args.skip_soaks:
-            runs += [(c, 'soak', 600) for c in cases if c.get('soak')]
-        if not runs: raise ValueError('No eligible soak cases selected')
         for case, index, duration in runs:
             for path, expected in metadata['binaries'].items():
                 if sha(path) != expected: raise RuntimeError('Binary changed during campaign: ' + path)
             if sha(case['identity']['path']) != case['sha256']:
                 raise RuntimeError('ROM changed during campaign: ' + case['id'])
             print(f'START {case["id"]} {index} {duration}s', flush=True)
-            result = run_case(case, duration, index, output, emulator, x, sink)
+            result = run_case(case, duration, index, output, emulator, x, sink, metadata['sinks'])
             metadata['results'].append(result)
             metadata['status'] = 'running'
             write_json(output / 'session.json', metadata)

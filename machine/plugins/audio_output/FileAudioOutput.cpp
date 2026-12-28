@@ -80,6 +80,7 @@ public:
                 .channelCount = static_cast<uint8_t>(deviceInfo_.channels),
                 .callbackChunkSamples = deviceInfo_.callbackChunkSamples,
                 .readyQueueChunks = std::clamp<std::size_t>(config.readyQueueChunks, 1u, 64u),
+                .prefillTargetChunks = 2, // File output has no live device startup burst.
             })) {
             setError(AudioOutputErrorCode::InvalidConfig, "Failed to configure output transport");
             engine_ = nullptr;

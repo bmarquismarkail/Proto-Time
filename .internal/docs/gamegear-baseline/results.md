@@ -4,12 +4,14 @@ Source: `6e5ffd62ef6e20b8483aaf557b1653acc9927dd4`, verified remote `master` bef
 
 ## Untouched-master results
 
-Completed 21 serial 120-second runs (three per ROM) and two 600-second gameplay soaks. Every completed run used baseline CPU execution, balanced 1× pacing, the live SDL XWayland frontend and a PipeWire/PulseAudio output device. The first ten seconds are separated from interval-speed measurements.
+The emulator finished 21 serial 120-second runs (three per ROM) and two 600-second gameplay soaks. **22 of 23 runs have complete capture evidence.** Each run used baseline CPU execution, balanced 1× pacing, the live SDL XWayland frontend and a PipeWire/PulseAudio output device. The first ten seconds are separated from interval-speed measurements.
 
-| ROM | Completed runs | Rendering | Audio | Physical input | Host timing | Total post-prime underruns | After-startup underruns |
+The retained Mega Man baseline soak WAV contains 739,200 stereo frames at 48 kHz (15.4 seconds) despite recorder exit code 0. The earlier collector counted that run as complete. Its 600-second emulator diagnostics still contribute to the failure counts below. The missing device audio prevents a full soak comparison until that baseline scenario is recorded again. The original session files remain unchanged.
+
+| ROM | Complete captures | Rendering | Audio | Physical input | Host timing | Total post-prime underruns | After-startup underruns |
 |---|---:|---|---|---|---|---:|---:|
 | sonic2 | 4 | unverified | fail | unverified | pass | 13 | 8 |
-| megaman | 4 | unverified | fail | unverified | fail | 54 | 50 |
+| megaman | 3 | unverified | fail | unverified | fail | 54 | 50 |
 | dracula | 3 | unverified | fail | unverified | pass | 3 | 0 |
 | buttons | 3 | unverified | fail | unverified | pass | 3 | 0 |
 | psg | 3 | fail (missing text/tiles) | fail | unverified | pass | 3 | 0 |
@@ -25,7 +27,7 @@ Sonic's gameplay soak had ten underruns, eight after startup, with median interv
 All paths below are relative to the repository root:
 
 - `build-working/gamegear-baseline/6e5ffd62ef6e20b8483aaf557b1653acc9927dd4/campaign-20261103/`: 21 short runs, raw diagnostics/events, logs, exit codes, checkpoint PNGs and sink-monitor WAVs. The original movement-soak attempt was interrupted and preserved.
-- `build-working/gamegear-baseline/6e5ffd62ef6e20b8483aaf557b1653acc9927dd4/gameplay-soaks-20261103/`: two completed gameplay soaks. These omit blind directional movement, retaining calibrated game admission and jump/fire; periodic images confirm the players remain in their levels.
+- `build-working/gamegear-baseline/6e5ffd62ef6e20b8483aaf557b1653acc9927dd4/gameplay-soaks-20261103/` contains both gameplay soaks, including the partial Mega Man monitor recording. Periodic images confirm the players remain in their levels.
 - `build-working/gamegear-baseline/6e5ffd62ef6e20b8483aaf557b1653acc9927dd4/baseline-aggregate.json`: combined 23-run record and identical baseline binary identities.
 - `build-working/gamegear-baseline-reference-campaign-20261103/`: independent Genesis Plus GX captures, core hash/options, exact scenarios, synthesized WAVs and emulated-time PNGs. Scene alignment is required; these are not device-audio evidence.
 - `build-working/gamegear-baseline/6e5ffd62ef6e20b8483aaf557b1653acc9927dd4/verification-20261103/`: baseline configure/build/test logs, including failed/interrupted attempts. Full baseline CTest passed 216/216 in 629.03 seconds.
