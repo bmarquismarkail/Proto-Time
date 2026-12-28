@@ -14,8 +14,12 @@ The recorded campaign results, failures, candidate comparison and review blocker
 Install WLA-DX with `wla-z80` and `wlalink` on `PATH` for both Game Gear fixture builds.
 Live collection requires SDL frontend/audio modules, local X11 or XWayland with
 X-Resource 1.2, libX11, libXRes, PulseAudio or PipeWire, `pactl`, `ffmpeg` with
-pulse and x11grab support, and Python 3. Use a trusted display and a sink reserved
-for the run. The monitor records every application routed to that sink.
+pulse and x11grab support, and Python 3. Install Pillow in the collector's Python
+environment before collection to reproduce the automated ButtonTest image checks.
+Without Pillow, those checks report `unverified`.
+
+Use a trusted display and a sink reserved for the run. The monitor records every
+application routed to that sink.
 
 From the repository root, verify HEAD is the intended remote `master` and run the following commands.
 
