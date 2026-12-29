@@ -8,7 +8,7 @@ def png():
 def main():
     with tempfile.TemporaryDirectory(prefix='time-authoring-cli-') as directory:
         root=Path(directory);(root/'tile.png').write_bytes(png())
-        for core in ('gameboy','gamegear'):
+        for core in ('gameboy','gamegear','nes'):
             capture={'schemaVersion':1,'core':core,'romSha256':'a'*64,'videoSequence':'9','videoGeneration':'2','resources':[{'kind':'Tile','sourceHash':'0x0123456789abcdef'}]}
             source={'schemaVersion':1,'core':core,'romSha256':'a'*64,'videoSequence':'9','generation':'2','id':'fixture','name':'Authored fixture','resources':[{'kind':'Tile','sourceHash':'0x0123456789abcdef','label':'hud_digit','reviewer':'fixture','evidence':'counter scenario','replace':{'animation':{'frames':['tile.png','tile.png'],'frameDuration':16},'transform':{'flipX':True,'rotate':90}}}]}
             cap=root/(core+'-capture.json');recipe=root/(core+'-recipe.json');output=root/(core+'-pack');cap.write_text(json.dumps(capture));recipe.write_text(json.dumps(source))
@@ -23,5 +23,5 @@ def main():
             rejected=root/(core+'-rejected');command[-1]=str(rejected);source['generation']='3';recipe.write_text(json.dumps(source))
             assert subprocess.run(command,capture_output=True,timeout=30).returncode!=0 and not rejected.exists()
             recipe.write_text('['*100+'0'+']'*100);assert subprocess.run(command,capture_output=True,timeout=30).returncode!=0 and not rejected.exists()
-    print('both-core CLI artifacts, animation assets, reviewed annotations, legacy schema and failed-publication isolation passed')
+    print('three-core CLI artifacts, animation assets, reviewed annotations, legacy schema and failed-publication isolation passed')
 if __name__=='__main__':main()

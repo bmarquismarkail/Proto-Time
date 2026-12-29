@@ -16,14 +16,23 @@ std::uint64_t integer(std::span<const std::uint8_t> bytes, std::size_t at, unsig
 void put(WirePacket& bytes, std::size_t at, const Digest& value) { std::copy(value.begin(), value.end(), bytes.begin()+at); }
 Digest get(std::span<const std::uint8_t> bytes, std::size_t at) { Digest value; std::copy_n(bytes.begin()+at, 32, value.begin()); return value; }
 }
+Core coreForId(std::string_view id) {
+    if(id=="gameboy") return Core::GameBoy;
+    if(id=="gamegear") return Core::GameGear;
+    if(id=="nes") return Core::Nes;
+    throw std::invalid_argument("unsupported netplay core");
+}
 bool valid(const Binding& b) noexcept {
-    return (b.core == Core::GameBoy || b.core == Core::GameGear) && b.generation && nonzero(b.session) &&
+    return (b.core == Core::GameBoy || b.core == Core::GameGear || b.core == Core::Nes) && b.generation && nonzero(b.session) &&
         nonzero(b.rom) && nonzero(b.configuration) && !(b.ownership[0] & b.ownership[1]) &&
         (b.ownership[0] | b.ownership[1]) == 0xff;
 }
-std::uint64_t cyclesPerFrame(Core core) noexcept {
+std::uint64_t cyclesPerFrame(Core core, std::uint64_t frame) noexcept {
     // Protocol frames are emulated clock intervals starting at session attach,
     // including LCD-off operation. Instruction retirement is the input boundary.
+    // NTSC NES averages 89341.5 dots per rendered frame at 3 dots per CPU cycle.
+    // Carry the fractional cycle across intervals, independent of the PPUMASK.
+    if(core == Core::Nes) return (frame & 1) ? 29780 : 29781;
     return core == Core::GameBoy ? 456u * 154u : core == Core::GameGear ? 228u * 262u : 0;
 }
 Digest digestFromHex(std::string_view text) {

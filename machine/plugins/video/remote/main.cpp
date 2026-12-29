@@ -1,6 +1,7 @@
 #include "HttpServer.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include "space/Project.hpp"
 #include "time_netplay_source.hpp"
 #include <csignal>
@@ -28,7 +29,7 @@ int main(int argc,char** argv) {
         assets=std::filesystem::path(std::string(exe,n)).parent_path()/"browser-assets";
         for(int i=1;i<argc;++i) {const std::string key=argv[i];if(i+1>=argc)throw std::invalid_argument("option requires value");
             if(key=="--core")core=argv[++i];else if(key=="--rom")romPath=argv[++i];else if(key=="--port")selectedPort=port(argv[++i]);else if(key=="--assets")assets=argv[++i];else throw std::invalid_argument("unknown option");}
-        if(romPath.empty())throw std::invalid_argument("usage: time-browser --rom ROM [--core gameboy|gamegear] [--port PORT] [--assets DIRECTORY]");
+        if(romPath.empty())throw std::invalid_argument("usage: time-browser --rom ROM [--core gameboy|gamegear|nes] [--port PORT] [--assets DIRECTORY]");
         Inspector inspector(core);const auto rawRom=read(romPath,16*1024*1024);std::vector<std::uint8_t> rom(rawRom.begin(),rawRom.end());
         const auto hash=Space::digest(rom);
         std::array<std::uint8_t,32> random;std::size_t done=0;
@@ -41,7 +42,10 @@ int main(int argc,char** argv) {
             bool started=false;
             try {
                 std::unique_ptr<Machine> machine;
-                if(core=="gameboy")machine=std::make_unique<GB::GameBoyMachine>();else machine=std::make_unique<GameGearMachine>();
+                if(core=="gameboy")machine=std::make_unique<GB::GameBoyMachine>();
+                else if(core=="nes")machine=std::make_unique<NesMachine>();
+                else machine=std::make_unique<GameGearMachine>();
+                const VideoDebugRenderRequest dimensions=core=="nes"?VideoDebugRenderRequest{256,240}:VideoDebugRenderRequest{160,144};
                 machine->loadRom(rom);Debug::DebugService debugger(*machine,false);
                 std::vector<std::string> names;for(auto name:debugger.registerNames())names.emplace_back(name);
                 startup.set_value({&debugger,names,machine->clockHz()});started=true;
@@ -64,7 +68,7 @@ int main(int argc,char** argv) {
                     // Rebuilding identical paused atlases can delay the next
                     // meaningful publication on slower inspection hosts.
                     if(changed || (current.state==Debug::State::Running && now>=nextPublish)) {
-                        auto frame=machine->realtimeVideoPacket({160,144});auto video=machine->videoStateSnapshot();
+                        auto frame=machine->realtimeVideoPacket(dimensions);auto video=machine->videoStateSnapshot();
                         if(!frame || !video || !mailbox.publish({current,std::move(frame->packet),std::move(*video),++sequence,cycles}))throw std::runtime_error("snapshot capability rejected");
                         lastPublishedCPU=current; published=true;
                         nextPublish=now+std::chrono::milliseconds(current.state==Debug::State::Running?16:1000);

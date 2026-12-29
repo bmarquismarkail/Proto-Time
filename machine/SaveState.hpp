@@ -22,6 +22,7 @@ static constexpr uint32_t kSaveStateVersion = 1;
 // Core identifiers.
 static constexpr uint32_t kCoreId_GameBoy = 0x01u;
 static constexpr uint32_t kCoreId_GameGear = 0x02u;
+static constexpr uint32_t kCoreId_Nes = 0x03u;
 
 // Checksum type.
 enum class SaveStateChecksum : uint32_t {

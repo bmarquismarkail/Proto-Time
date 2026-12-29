@@ -1,5 +1,6 @@
 #include "Analysis.hpp"
 #include "Porting.hpp"
+#include "cores/nes/Cpu.hpp"
 #include "Meaning.hpp"
 #include "cores/gameboy/hardware_registers.hpp"
 #include <map>
@@ -28,6 +29,22 @@ std::string writeOperand(const Json& instruction){
     if(op>=0x40&&op<0x80&&op!=0x76)return regs[(op>>3)&7];
     switch(op){case 0x02:case 0x12:case 0x22:case 0x32:case 0xe0:case 0xe2:case 0xea:return "memory";
         case 0x0a:case 0x1a:case 0x2a:case 0x3a:case 0xf0:case 0xf2:case 0xfa:return "r:A";default:return "";}
+}
+std::pair<std::string,std::string> nesCopyOperands(const Json& instruction) {
+    const auto code=bytes(instruction);
+    const auto op=NES::decode(code.front());
+    if (op.mode=="Imm") return {};
+    if (op.mnemonic=="LDA") return {"memory","r:A"};
+    if (op.mnemonic=="LDX") return {"memory","r:X"};
+    if (op.mnemonic=="LDY") return {"memory","r:Y"};
+    if (op.mnemonic=="STA") return {"r:A","memory"};
+    if (op.mnemonic=="STX") return {"r:X","memory"};
+    if (op.mnemonic=="STY") return {"r:Y","memory"};
+    if (op.mnemonic=="TAX") return {"r:A","r:X"};
+    if (op.mnemonic=="TAY") return {"r:A","r:Y"};
+    if (op.mnemonic=="TXA") return {"r:X","r:A"};
+    if (op.mnemonic=="TYA") return {"r:Y","r:A"};
+    return {};
 }
 std::pair<std::string,std::string> gearCopyOperands(const Json& instruction){
     auto code=bytes(instruction);size_t i=0;uint8_t index=0;
@@ -61,6 +78,23 @@ size_t bounded(const Json& request,const char* key,size_t fallback,size_t max){i
 }
 Json hardwareDescriptor(uint64_t loc,bool write,std::string_view core){
     auto space=loc>>32;auto a=uint16_t(loc);std::string category,role,name;
+    if(core=="nes"){
+        switch(hardwareCategoryBit(loc,write,core)){
+        case 1: category="cartridge.mapping";role="bank.control";name="mapper";break;
+        case 8: category="graphics.sprites";role=write?"graphics.sprite-output":"";name=a==0x2003?"OAMADDR":"OAMDATA";break;
+        case 16: category="input";role=write?"input.selection":"input.sampling";name=a==0x4016?"JOY1":"JOY2";break;
+        case 256: category="audio.channel";role=write?"audio.configuration":"";name="APU "+std::to_string(a);break;
+        case 1024: category="dma";role=write?"dma.request":"";name="OAMDMA";break;
+        case 2048: {
+            constexpr const char* ports[]={"PPUCTRL","PPUMASK","PPUSTATUS","OAMADDR","OAMDATA","PPUSCROLL","PPUADDR","PPUDATA"};
+            name=ports[a&7]; category="graphics.display";
+            role=a==0x2007?"graphics.port-transfer":write?"display.configuration":"";
+            break;
+        }
+        default:return nullptr;
+        }
+        return {{"category",category},{"role",role},{"name",name},{"address",a},{"location",decimal(loc)},{"model","nes/current"}};
+    }
     if(core=="gamegear"){
         (void)coreModel(core);
         if(space==1&&write){category="cartridge.mapping";role="bank.control";}
@@ -111,7 +145,7 @@ std::string evidenceDigest(const Json& p){Json facts;
     return hash(facts.dump());
 }
 Json analyzeProject(Json p,size_t limit){
-    const std::string version=p.value("core",std::string("gameboy"))=="gamegear"?"gamegear-hardware-roles-1":analyzerVersion;
+    const std::string version=p.value("core",std::string("gameboy"))=="nes"?"nes-hardware-roles-1":p.value("core",std::string("gameboy"))=="gamegear"?"gamegear-hardware-roles-1":analyzerVersion;
     if(limit>Project::defaultBudget)throw std::invalid_argument("analysis budget exceeds project limit");
     Project::validate(p);p.erase("analysis");
     auto source=evidenceDigest(p);auto identity=hash(p.at("romSha256").get<std::string>()+":"+version+":"+p.at("revision").get<std::string>()+":"+source);
@@ -168,7 +202,7 @@ Json analyzeProject(Json p,size_t limit){
         std::map<std::string,std::string> ancestry;
         for(auto& [id,d]:dependencies)if(cpu(*d)&&(*d)["access"]=="read"){auto w=writers.find(writerKey(*d,true));if(w!=writers.end()&&w->second.size()==1){ancestry[id]=w->second.front();a["dependencyEdges"].push_back({{"from",id},{"to",w->second.front()},{"kind","supplier"}});}}
         for(auto& [_,group]:visits){if(group.empty())continue;auto inst=(*group.front())["instruction"].get<std::string>();if(inst.empty())continue;
-            auto copy=p["core"]=="gameboy"?std::pair{readOperand(p["instructions"][inst]),writeOperand(p["instructions"][inst])}:gearCopyOperands(p["instructions"][inst]);
+            auto copy=p["core"]=="nes"?nesCopyOperands(p["instructions"][inst]):p["core"]=="gameboy"?std::pair{readOperand(p["instructions"][inst]),writeOperand(p["instructions"][inst])}:gearCopyOperands(p["instructions"][inst]);
             auto& [src,dst]=copy;if(src.empty())continue;
             std::vector<const Json*> reads;for(auto* d:group)if(cpu(*d)&&(*d)["access"]=="read"&&operand(src,*d))reads.push_back(d);
             if(reads.size()!=1)continue;
@@ -222,7 +256,7 @@ Json analyzeProject(Json p,size_t limit){
     p["analysis"]=std::move(a);validateAnalysis(p);return p;
 }
 void validateAnalysis(const Json& p){
-    const std::string version=p.value("core",std::string("gameboy"))=="gamegear"?"gamegear-hardware-roles-1":analyzerVersion;
+    const std::string version=p.value("core",std::string("gameboy"))=="nes"?"nes-hardware-roles-1":p.value("core",std::string("gameboy"))=="gamegear"?"gamegear-hardware-roles-1":analyzerVersion;
     auto& a=p.at("analysis");
     if(a.at("schemaVersion")!=1||a.at("analyzerVersion")!=version||a.at("romSha256")!=p.at("romSha256")||a.at("core")!=p.at("core"))throw std::invalid_argument("unsupported analysis identity");
     auto rev=counter(a.at("sourceRevision"));if(rev>counter(p.at("revision"))||a.at("evidenceDigest")!=evidenceDigest(p))throw std::invalid_argument("stale analysis evidence");

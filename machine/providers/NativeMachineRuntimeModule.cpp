@@ -1,9 +1,10 @@
-// Reference runtime module: both complete existing cores live inside this DSO.
+// Reference runtime module: the built-in cores live inside this DSO.
 // Only the separately versioned C table is visible to the host adapter.
 #include "machine/plugins/abi/TimeMachineRuntimeAbi.h"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
 #include "space/CoreModel.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -38,7 +39,7 @@ struct Transaction {
     std::uint32_t input=0;
 };
 struct Instance {
-    bool gameGear;
+    std::string_view family;
     std::unique_ptr<BMMQ::Machine> machine;
     std::vector<std::uint8_t> rom,bios;
     std::uint32_t mask=0;
@@ -47,14 +48,15 @@ struct Instance {
     bool inputPending=true;
     std::unordered_set<Transaction*> pending;
     std::unique_ptr<Transaction> retired;
-    explicit Instance(bool gg):gameGear(gg) { machine=makeCore(); }
+    explicit Instance(std::string_view id):family(id) { machine=makeCore(); }
     ~Instance() {
         for(auto* t:pending) delete t;
         if(machine) { try { machine->pluginManager().shutdown(machine->mutableView()); } catch (...) {} }
     }
     std::unique_ptr<BMMQ::Machine> makeCore() {
         std::unique_ptr<BMMQ::Machine> core;
-        if(gameGear) core=std::make_unique<BMMQ::GameGearMachine>();else core=std::make_unique<GB::GameBoyMachine>();
+        if(family=="nes") core=std::make_unique<BMMQ::NesMachine>();
+        else if(family=="gamegear") core=std::make_unique<BMMQ::GameGearMachine>();else core=std::make_unique<GB::GameBoyMachine>();
         core->pluginManager().add(std::make_unique<EventBridge>(*this));
         core->pluginManager().initialize(core->mutableView());
         return core;
@@ -136,7 +138,12 @@ int32_t write8(void* p,uint16_t a,uint8_t value) noexcept {return safe([&]{stati
 int32_t readRegister(void* p,const char* name,uint32_t width,uint16_t* out) noexcept {
     return safe([&]{
         if(!name || !out || !strnlen(name,33) || strnlen(name,33)>32 || (width!=8 && width!=16)) throw std::invalid_argument("register arguments");
-        auto& i=*static_cast<Instance*>(p);const auto& model=BMMQ::Space::coreModel(i.gameGear?"gamegear":"gameboy");
+        auto& i=*static_cast<Instance*>(p);const auto& model=BMMQ::Space::coreModel(i.family);
+        if (i.family == "nes") {
+            auto& context = i.machine->runtimeContext();
+            *out = width == 8 ? context.readRegister8(name) : context.readRegister16(name);
+            return;
+        }
         auto& debug=dynamic_cast<BMMQ::Debug::IDebugMachineV1&>(*i.machine);const auto values=debug.debugRegisters();
         if(width==16) for(std::size_t n=0;n<model.pairs.size();++n) if(std::string_view(name)==model.pairs[n]) {*out=values[n];return;}
         if(width==8) for(const auto& lane:model.lanes) if(lane.byte && std::string_view(name)==lane.name) {
@@ -148,7 +155,13 @@ int32_t readRegister(void* p,const char* name,uint32_t width,uint16_t* out) noex
 int32_t writeRegister(void* p,const char* name,uint32_t width,uint16_t value) noexcept {
     return safe([&]{
         if(!name || !strnlen(name,33) || strnlen(name,33)>32 || (width!=8 && width!=16) || (width==8 && value>255)) throw std::invalid_argument("register arguments");
-        auto& i=*static_cast<Instance*>(p);const auto& model=BMMQ::Space::coreModel(i.gameGear?"gamegear":"gameboy");
+        auto& i=*static_cast<Instance*>(p);const auto& model=BMMQ::Space::coreModel(i.family);
+        if (i.family == "nes") {
+            auto& context = i.machine->runtimeContext();
+            if (width == 8) context.writeRegister8(name, static_cast<uint8_t>(value));
+            else context.writeRegister16(name, value);
+            return;
+        }
         auto& debug=dynamic_cast<BMMQ::Debug::IDebugMachineV1&>(*i.machine);auto values=debug.debugRegisters();bool found=false;
         if(width==16) for(std::size_t n=0;n<model.pairs.size();++n) if(std::string_view(name)==model.pairs[n]) {values[n]=value;found=true;break;}
         if(width==8) for(const auto& lane:model.lanes) if(lane.byte && std::string_view(name)==lane.name) {
@@ -177,13 +190,15 @@ int32_t fingerprint(void* p,char* bytes,uint32_t capacity) noexcept {
 }
 int32_t video(void* p,TimeMachineVideoV2* meta,uint32_t* pixels,uint32_t capacity) noexcept {
     return safe([&] {
-        if(!meta || meta->struct_size!=sizeof(*meta) || !pixels || capacity<160u*144u) throw std::invalid_argument("video arguments");
-        const auto submission=static_cast<Instance*>(p)->machine->realtimeVideoPacket({160,144});
+        const bool nes=static_cast<Instance*>(p)->family=="nes";
+        const uint32_t w=nes?256:160,h=nes?240:144;
+        if(!meta || meta->struct_size!=sizeof(*meta) || !pixels || capacity<w*h) throw std::invalid_argument("video arguments");
+        const auto submission=static_cast<Instance*>(p)->machine->realtimeVideoPacket({int(w),int(h)});
         if(!submission || submission->packet.empty()) throw std::runtime_error("video unavailable");
         const auto& frame=submission->packet;std::vector<std::uint32_t> owned;
-        if(!BMMQ::decodeVideoSurface(frame.surface,frame.width,frame.height,owned) || owned.size()!=160u*144u) throw std::runtime_error("video decode failed");
+        if(!BMMQ::decodeVideoSurface(frame.surface,frame.width,frame.height,owned) || owned.size()!=w*h) throw std::runtime_error("video decode failed");
         std::copy(owned.begin(),owned.end(),pixels);
-        *meta={sizeof(*meta),160,144,frame.displayEnabled,frame.inVBlank,frame.scanlineIndex.value_or(UINT16_MAX)};
+        *meta={sizeof(*meta),w,h,frame.displayEnabled,frame.inVBlank,frame.scanlineIndex.value_or(UINT16_MAX)};
         if(!frame.scanlineIndex) meta->scanline=UINT32_MAX;
     });
 }
@@ -198,15 +213,24 @@ int32_t audio(void* p,TimeMachineAudioV2* meta,int16_t* samples,uint32_t capacit
         std::copy(packet->pcmSamples.begin(),packet->pcmSamples.end(),samples);
     });
 }
-int32_t create(TimeMachineRuntimeV2* out,bool gg) noexcept {
+int32_t create(TimeMachineRuntimeV2* out,std::string_view family) noexcept {
     return safe([&] {
         if(!out || out->struct_size!=sizeof(*out) || out->abi_version!=TIME_MACHINE_RUNTIME_ABI_V2) throw std::invalid_argument("runtime factory ABI");
-        auto owned=std::make_unique<Instance>(gg);
+        auto owned=std::make_unique<Instance>(family);
         *out={sizeof(*out),TIME_MACHINE_RUNTIME_ABI_V2,owned.release(),destroy,prepare,commit,discard,step,read8,write8,readRegister,writeRegister,input,checkpoint,fingerprint,video,audio};
     });
 }
-int32_t createGb(TimeMachineRuntimeV2* out) noexcept {return create(out,false);}
-int32_t createGg(TimeMachineRuntimeV2* out) noexcept {return create(out,true);}
+int32_t createGb(TimeMachineRuntimeV2* out) noexcept {return create(out,"gameboy");}
+int32_t createGg(TimeMachineRuntimeV2* out) noexcept {return create(out,"gamegear");}
+int32_t createNes(TimeMachineRuntimeV2* out) noexcept {return create(out,"nes");}
+const TimeMachineRegionV2 nesRegions[]={
+    {sizeof(TimeMachineRegionV2),0,1,1,0,0x800,"RAM"},
+    {sizeof(TimeMachineRegionV2),1,1,1,0x2000,8,"PPU"},
+    {sizeof(TimeMachineRegionV2),2,1,1,0x4000,0x18,"APU"},
+    {sizeof(TimeMachineRegionV2),3,1,1,0x4016,2,"Controllers"},
+    {sizeof(TimeMachineRegionV2),0,1,1,0x6000,0x2000,"PRG RAM"},
+    {sizeof(TimeMachineRegionV2),0,1,1,0x8000,0x8000,"PRG / mapper"}
+};
 const TimeMachineRegionV2 gbRegions[]={
     {sizeof(TimeMachineRegionV2),1,1,1,0x8000,0x2000,"VRAM"},
     {sizeof(TimeMachineRegionV2),1,1,1,0xfe00,0xa0,"OAM"},
@@ -225,8 +249,9 @@ const TimeMachineRegionV2 ggRegions[]={
 };
 const TimeMachineRuntimeProviderV2 providers[]={
     {sizeof(TimeMachineRuntimeProviderV2),2,"runtime-gb","Module-owned Game Boy","gameboy",160,144,4194304,7,gbRegions,createGb},
-    {sizeof(TimeMachineRuntimeProviderV2),2,"runtime-gg","Module-owned Game Gear","gamegear",160,144,3579545,5,ggRegions,createGg}
+    {sizeof(TimeMachineRuntimeProviderV2),2,"runtime-gg","Module-owned Game Gear","gamegear",160,144,3579545,5,ggRegions,createGg},
+    {sizeof(TimeMachineRuntimeProviderV2),2,"runtime-nes","Module-owned NES","nes",256,240,1789773,6,nesRegions,createNes}
 };
-const TimeMachineRuntimeModuleV2 module={sizeof(module),2,2,"time.native.runtime.v2",providers};
+const TimeMachineRuntimeModuleV2 module={sizeof(module),2,3,"time.native.runtime.v2",providers};
 }
 extern "C" const TimeMachineRuntimeModuleV2* time_get_machine_runtime_module_v2() noexcept {return &module;}

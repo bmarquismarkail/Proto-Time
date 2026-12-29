@@ -1,7 +1,7 @@
 # Scripting engine and service
 
 `time-script` executes file automation, Lua 5.4, Python, or QuickJS JavaScript
-against an owned paused snapshot of either existing core. Its interpreter work
+against an owned paused snapshot of Game Boy, Game Gear or NES. Its interpreter work
 runs on a tooling worker. The machine worker remains the sole guest-state writer.
 A successful invocation returns a bounded recipe; the debugger validates the
 entire recipe, generation and pause identity before publishing any change.
@@ -42,9 +42,12 @@ build-working/time-script --core gamegear --rom fixture.gg \
 ```
 
 Game Boy is the compatibility default. Both mutation permissions default off.
-The CLI reads `0xc000..0xc0ff`; library clients can supply another owned window
+The CLI reads `0xc000..0xc0ff` on Game Boy and Game Gear, and `0x0200..0x02ff`
+on NES. Library clients can supply another owned window
 of at most 256 bytes. Register names use the architectural pairs exposed by the
-core (`AF`, `BC`, `PC`, and Game Gear indexed/shadow/interrupt registers).
+core (`AF`, `BC`, `PC`, and Game Gear indexed/shadow/interrupt registers). NES
+uses `PC`, `S`, `A`, `X`, `Y` and `P`. Only PC is 16-bit on NES. P must have bit 5
+set and bit 4 clear.
 
 Lua and JavaScript expose `time.reg(name)`, `time.setreg(name,value)`,
 `time.read8(address)`, `time.write8(address,value)` and `time.report(text)`.
@@ -113,7 +116,7 @@ invalidate them; disconnect clears them. Counters do not become guest state.
 `smoke-scripting` covers real machines, all available runtimes, read-after-write,
 error atomicity, permissions, heap/work/timeout exhaustion, generation changes,
 commit rejection, lifecycle, lane ownership and live hook invalidation.
-`smoke-scripting-cli` independently verifies file automation on both cores.
+`smoke-scripting-cli` independently verifies file automation on all three cores.
 Runtime absence is exercised as a rejected capability and remains missing
 acceptance evidence. Live editor integration and full two-host validation are
 separate matrix obligations; these tests alone do not open third-core admission.

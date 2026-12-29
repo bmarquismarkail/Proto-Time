@@ -48,7 +48,7 @@ Json parse(std::string_view source,std::size_t maximum) {
 Capture Capture::read(const Json& j) {
     require(j.at("schemaVersion")==1,"unsupported authoring capture version");
     Capture c;c.binding={text(j,"core",16),hash(j,"romSha256",64),identity(j,"videoSequence"),identity(j,"videoGeneration")};
-    require(c.binding.core=="gameboy" || c.binding.core=="gamegear","unsupported authoring core");
+    require(c.binding.core=="gameboy" || c.binding.core=="gamegear" || c.binding.core=="nes","unsupported authoring core");
     c.resources=j.at("resources");require(c.resources.is_array() && c.resources.size()<=23040,"resource inventory budget");
     for(const auto& r:c.resources)resourceKey(r);
     c.cpu.core=c.binding.core;c.cpu.state.generation=std::stoull(c.binding.generation);

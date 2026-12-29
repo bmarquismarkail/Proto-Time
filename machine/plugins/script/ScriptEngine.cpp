@@ -48,7 +48,8 @@ bool Invocation::setRegister(std::string_view name,
   for (std::size_t i = 0; i < model.pairs.size(); ++i)
     if (name == model.pairs[i]) {
       if (value > model.registerMaximum(i) ||
-          (snapshot.core == "gameboy" && i == 0 && (value & 15))) {
+          (snapshot.core == "gameboy" && i == 0 && (value & 15)) ||
+          (snapshot.core == "nes" && name == "P" && (value & 0x30) != 0x20)) {
         failed = true;
         return false;
       }

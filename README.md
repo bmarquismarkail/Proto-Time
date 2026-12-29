@@ -2,7 +2,7 @@
 
 **The Infinite Modder's Emulator** is a pre-alpha C++20 framework for running,
 understanding, and extending emulated machines. Game Boy is the reference
-machine; Game Gear is a work in progress.
+machine. Game Gear and [NES](docs/nes.md) are also available.
 
 The central idea is a programmable whole-machine laboratory: the machine owns
 hardware truth, the CPU defines instruction semantics, and an executor chooses
@@ -33,15 +33,12 @@ See [build dependencies and options](docs/runtime.md#build). Run a local ROM:
 ## Current Status
 
 This repository is still pre-alpha and intentionally incomplete. The summary
-below describes the current working framework. The latest execution work adds
-a versioned multi-core IR boundary and a Game Gear portable-IR path:
-
-- Game Boy and work-in-progress Game Gear machines selected through the machine
-  registry
+below describes the current working framework.
+- The machine registry selects Game Boy, Game Gear or NES
 - Machine-owned CPU, PPU/VDP, APU/PSG, input, mapper, save-state, and timing
   paths with hardened state and memory validation
-- Baseline and portable-IR execution for Game Boy and Game Gear, plus Game Boy
-  block-cache and frozen experimental native x86-64 paths
+- Baseline and guarded portable IR execution on all three cores. The frozen
+  experimental native x86-64 path remains Game Boy specific.
 - A shared guarded IR service with built-in core adapters and a portable
   backend, plus independently loaded pure-C IR adapter and backend modules
 - Dynamically loaded pure-C executor policies with explicit capability and

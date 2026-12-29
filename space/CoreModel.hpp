@@ -10,6 +10,7 @@ struct CoreModel {
     std::span<const RegisterLane> lanes;
     uint32_t maximumInstructionLength;
     uint16_t registerMaximum(size_t pair)const noexcept {
+        if(id=="nes")return pair==0?65535:255;
         if(id!="gamegear"||pair<12)return 65535;
         if(pair==12||pair==13)return 255;
         return pair==17||pair==19?2:1;

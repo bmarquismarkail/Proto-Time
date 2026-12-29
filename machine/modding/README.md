@@ -34,6 +34,11 @@ hexadecimal, with equal nonzero lengths. Patches cannot cross a 16 KiB ROM bank.
 For Game Boy, ROM0 uses bank 0 and addresses below 16384; ROMX uses banks 1–255
 and addresses 16384–32767. Game Gear patches use banks 0–255 and ROM addresses
 below `0xC000`, translated through the active cartridge mapper.
+NES patches use a physical 16 KiB PRG bank and a CPU address in
+`0x8000..0xffff`. The loader skips the iNES or NES 2.0 header and optional trainer,
+then uses the low 14 address bits as the offset within that bank. The ROM
+digest covers the original file. NES return hooks require an RTS in the
+selected bank and use A for the argument and result.
 
 Region `guestBase` and `bank` are optional integer metadata; preparation does not
 map the region. Files initialize the region and any remaining bytes are zero.

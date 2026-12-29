@@ -65,6 +65,8 @@
 #include "cores/gameboy/GameBoyMachine.hpp"
 using GameBoyMachine = GB::GameBoyMachine;
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
+#include "cores/nes/Ir.hpp"
 
 namespace {
 
@@ -89,10 +91,10 @@ void handleSignal(int)
 
 void printUsage(std::string_view program)
 {
-    std::cerr << "Usage: " << program << " --core <gameboy|gamegear> --rom <path> [options]\n"
-              << "   or: " << program << " --core <gameboy|gamegear> <path> [options]\n\n"
+    std::cerr << "Usage: " << program << " --core <gameboy|gamegear|nes> --rom <path> [options]\n"
+              << "   or: " << program << " --core <gameboy|gamegear|nes> <path> [options]\n\n"
               << "Options:\n"
-              << "  --core <name>      Machine core to run: gameboy or gamegear\n"
+              << "  --core <name>      Machine core to run: gameboy, gamegear or nes\n"
               << "  --machine-provider <path>\n"
               << "                     Load versioned factories; --core selects a provider ID\n"
               << "  --config <path>    Optional INI-style emulator configuration file\n"
@@ -146,7 +148,7 @@ void printUsage(std::string_view program)
               << "  --background-queue-capacity <n>\n"
               << "                     Maximum queued background jobs (default: 1024)\n"
               << "  --input-evdev <device>  Linux controller device (absolute /dev/input/event* path)\n"
-              << "  --space-project <path>  Capture Game Boy/Game Gear baseline analysis to a project JSON\n"
+              << "  --space-project <path>  Capture Game Boy/Game Gear/NES baseline analysis to a project JSON\n"
               << "  --debug-snapshots  Enable optional background debug snapshots\n"
               << "  --visual-pack <path>\n"
               << "                     Load a visual override pack.json; repeat to load multiple packs\n"
@@ -339,6 +341,7 @@ void writeDiagnosticsSample(std::ostream& output,
                             const BMMQ::BackgroundTaskStats& backgroundStats,
                             const GameBoyMachine::BlockCacheStats* blockCacheStats,
                             const BMMQ::GameGearIrStats* gameGearIrStats,
+                            const NES::IrStats* nesStats,
                             bool detailedIrTimingEnabled,
                             const std::optional<std::string>& stateFingerprint,
                             std::string_view executorPolicyId,
@@ -380,6 +383,10 @@ void writeDiagnosticsSample(std::ostream& output,
     output << "\"schema\":";
     if (blockCacheStats != nullptr) {
         output << "\"gameboy-v1\"";
+    } else if (nesStats) {
+        output << "\"nes-v1\"";
+    } else if (gameGearIrStats) {
+        output << "\"gamegear-v1\"";
     } else {
         output << "null";
     }
@@ -455,6 +462,14 @@ void writeDiagnosticsSample(std::ostream& output,
     }
     output << "}";
 
+    if (nesStats) {
+        output << ",\"nes_ir\":{\"executions\":" << nesStats->executed
+               << ",\"fallbacks\":" << nesStats->fallbacks
+               << ",\"cache_hits\":" << nesStats->hits
+               << ",\"cache_misses\":" << nesStats->misses
+               << ",\"prepare_ns\":" << nesStats->prepareNanoseconds
+               << ",\"execute_ns\":" << nesStats->executeNanoseconds << "}";
+    }
     output << ",\"gamegear_ir\":{";
     output << "\"supported\":" << (gameGearIrStats != nullptr ? "true" : "false");
     output << ",\"mode\":\"" << BMMQ::executionBackendName(executionBackend) << "\"";
@@ -835,7 +850,7 @@ int main(int argc, char** argv)
         std::optional<BMMQ::Modding::PreparedMods> preparedMods;
         if (!options.modPaths.empty()) {
             const auto machineId = options.machineKind.value();
-            if (machineId != "gameboy" && machineId != "gamegear")
+            if (machineId != "gameboy" && machineId != "gamegear" && machineId != "nes")
                 throw std::invalid_argument("--mod is unsupported for the selected core");
             std::ifstream input(options.romPath, std::ios::binary);
             if (!input) {
@@ -868,13 +883,7 @@ int main(int argc, char** argv)
         std::vector<BMMQ::Modding::LoadedMod> pendingNativeMods;
         std::vector<std::unique_ptr<BMMQ::Modding::NativeMod>> loadedNativeModules;
         if (preparedMods.has_value()) {
-            if (auto* gameBoyMachine = dynamic_cast<GameBoyMachine*>(bootstrapped.machine.get())) {
-                gameBoyMachine->modHost() = std::move(preparedMods->host);
-            } else if (auto* gameGearMachine = dynamic_cast<BMMQ::GameGearMachine*>(bootstrapped.machine.get())) {
-                gameGearMachine->modHost() = std::move(preparedMods->host);
-            } else {
-                throw std::runtime_error("mod packages require a supported console core");
-            }
+            machine.modHost() = std::move(preparedMods->host);
             pendingNativeMods = std::move(preparedMods->mods);
             std::cout << "Mods: " << options.modPaths.size() << " loaded\n";
         }
@@ -949,9 +958,11 @@ int main(int argc, char** argv)
                            dynamic_cast<BMMQ::GameGearMachine*>(bootstrapped.machine.get());
                        gameGearMachine != nullptr) {
                 gameGearMachine->setDetailedIrTimingEnabled(true);
+            } else if (auto* nes = dynamic_cast<BMMQ::NesMachine*>(&machine)) {
+                nes->setDetailedIrTimingEnabled(true);
             } else {
                 throw std::runtime_error(
-                    "detailed IR timing requires the Game Boy or Game Gear core");
+                    "detailed IR timing requires a built-in core");
             }
         }
         machine.videoService().setBackgroundTaskService(&backgroundTaskService);
@@ -966,6 +977,10 @@ int main(int argc, char** argv)
         if (auto* gameGearMachine = dynamic_cast<BMMQ::GameGearMachine*>(bootstrapped.machine.get());
             gameGearMachine != nullptr) {
             gameGearMachine->setBackgroundTaskService(&backgroundTaskService);
+        }
+
+        if (auto* nes = dynamic_cast<BMMQ::NesMachine*>(&machine)) {
+            nes->setBackgroundTaskService(&backgroundTaskService);
         }
 
         BMMQ::IFrontendPlugin* frontend = nullptr;
@@ -1164,7 +1179,7 @@ int main(int argc, char** argv)
         constexpr auto kMaxCatchUpWindow = std::chrono::milliseconds(8);
         constexpr auto kMinSleepQuantum = std::chrono::milliseconds(1);
         constexpr std::uint32_t kMaxFrontendServiceTicksPerWake = 2u;
-        const double kMinInstructionCycles = 4.0;
+        const double kMinInstructionCycles = descriptor.familyId == "nes" ? 2.0 : 4.0;
         const double kExecutionSliceSeconds = 0.001;
         const double kFrontendServiceSliceSeconds = 0.001;
 
@@ -1314,6 +1329,7 @@ int main(int argc, char** argv)
             std::optional<GameBoyMachine::BlockCacheStats> blockCacheStats;
             std::optional<BMMQ::GameGearIrStats> gameGearIrStats;
             std::optional<std::string> stateFingerprint;
+            const auto* nes = dynamic_cast<const BMMQ::NesMachine*>(&machine);
             bool detailedIrTimingEnabled = false;
             if (auto* gameBoyMachine = dynamic_cast<GameBoyMachine*>(&machine);
                 gameBoyMachine != nullptr) {
@@ -1330,6 +1346,10 @@ int main(int argc, char** argv)
                        gameGearMachine != nullptr) {
                 gameGearIrStats = gameGearMachine->irStats();
                 detailedIrTimingEnabled = gameGearMachine->detailedIrTimingEnabled();
+                if (force) stateFingerprint = machine.deterministicStateFingerprint();
+            } else if (nes) {
+                detailedIrTimingEnabled = nes->irStats().detailedTimingEnabled;
+                if (force) stateFingerprint = nes->deterministicStateFingerprint();
             }
 
             writeDiagnosticsSample(diagnosticsReport,
@@ -1343,6 +1363,7 @@ int main(int argc, char** argv)
                                    backgroundTaskService.stats(),
                                    blockCacheStats.has_value() ? &*blockCacheStats : nullptr,
                                    gameGearIrStats.has_value() ? &*gameGearIrStats : nullptr,
+                                   nes ? &nes->irStats() : nullptr,
                                    detailedIrTimingEnabled,
                                    stateFingerprint,
                                    activeExecutorPolicy.metadata().id,
@@ -1427,6 +1448,10 @@ int main(int argc, char** argv)
             if(auto* gb=dynamic_cast<GameBoyMachine*>(&machine)){
                 const auto loaded=gb->cartridge().romBytes();launchRom.assign(loaded.begin(),loaded.end());
             }else if(auto* gg=dynamic_cast<BMMQ::GameGearMachine*>(&machine))launchRom=gg->romData();
+            else if (auto* nes = dynamic_cast<BMMQ::NesMachine*>(&machine)) {
+                auto bytes = nes->romData();
+                launchRom.assign(bytes.begin(), bytes.end());
+            }
             else throw std::invalid_argument("machine has no S.P.A.C.E. core adapter");
             spaceSession=std::make_unique<BMMQ::Space::Session>(machine,launchRom,*options.spaceProjectPath);
         }
@@ -1441,11 +1466,10 @@ int main(int argc, char** argv)
                 if (!pendingNativeMods.empty()) {
                     auto* gameBoyMachine = dynamic_cast<GameBoyMachine*>(&machine);
                     auto* gameGearMachine = dynamic_cast<BMMQ::GameGearMachine*>(&machine);
-                    if (gameBoyMachine == nullptr && gameGearMachine == nullptr)
+                    auto* nes = dynamic_cast<BMMQ::NesMachine*>(&machine);
+                    if (!gameBoyMachine && !gameGearMachine && !nes)
                         throw std::runtime_error("native mods require a supported console core");
-                    auto& modHost = gameBoyMachine != nullptr
-                        ? gameBoyMachine->modHost()
-                        : gameGearMachine->modHost();
+                    auto& modHost = machine.modHost();
                     for (const auto& mod : pendingNativeMods) {
                         if (mod.nativeModule.empty() && !mod.trampolines.empty())
                             throw std::runtime_error("mod declares native trampolines without a native module: " + mod.id);
@@ -1463,6 +1487,8 @@ int main(int argc, char** argv)
                             const bool installed = gameBoyMachine != nullptr
                                 ? gameBoyMachine->installNativeTrampoline(
                                     symbol->address, std::move(native), trampoline.hookId)
+                                : nes ? nes->installNativeTrampoline(
+                                    symbol->address, symbol->bank, std::move(native), trampoline.hookId)
                                 : gameGearMachine->installNativeTrampoline(
                                     symbol->address, symbol->bank, std::move(native), trampoline.hookId);
                             if (!installed)
@@ -1552,19 +1578,14 @@ int main(int argc, char** argv)
                         if (observedGeneration != machine.observationGeneration()) {
                             observedGeneration = machine.observationGeneration();
                             romIdentity.clear();
-                            if (auto* gb = dynamic_cast<GameBoyMachine*>(&machine)) {
-                                const auto rom = gb->cartridge().romBytes();
-                                unsigned char digest[SHA_DIGEST_LENGTH];
-                                SHA1(rom.data(), rom.size(), digest);
-                                constexpr char hex[] = "0123456789abcdef";
-                                for (auto c : digest) { romIdentity += hex[c >> 4]; romIdentity += hex[c & 15]; }
-                            } else if (auto* gg = dynamic_cast<BMMQ::GameGearMachine*>(&machine)) {
-                                const auto& rom = gg->romData();
-                                unsigned char digest[SHA_DIGEST_LENGTH];
-                                SHA1(rom.data(), rom.size(), digest);
-                                constexpr char hex[] = "0123456789abcdef";
-                                for (auto c : digest) { romIdentity += hex[c >> 4]; romIdentity += hex[c & 15]; }
-                            }
+                            std::span<const uint8_t> rom;
+                            if (auto* gb = dynamic_cast<GameBoyMachine*>(&machine)) rom = gb->cartridge().romBytes();
+                            else if (auto* gg = dynamic_cast<BMMQ::GameGearMachine*>(&machine)) rom = gg->romData();
+                            else if (auto* nes = dynamic_cast<BMMQ::NesMachine*>(&machine)) rom = nes->romData();
+                            unsigned char digest[SHA_DIGEST_LENGTH];
+                            SHA1(rom.data(), rom.size(), digest);
+                            constexpr char hex[] = "0123456789abcdef";
+                            for (auto c : digest) { romIdentity += hex[c >> 4]; romIdentity += hex[c & 15]; }
                         }
                         TimeModObservationV1 observation{sizeof(TimeModObservationV1), 1, observedGeneration,
                             romIdentity.c_str(), frontendAppId.c_str(), &readContext,
@@ -1713,6 +1734,8 @@ int main(int argc, char** argv)
                 gameBoyMachine->clearNativeTrampolines();
             } else if (auto* gameGearMachine = dynamic_cast<BMMQ::GameGearMachine*>(&machine)) {
                 gameGearMachine->clearNativeTrampolines();
+            } else if (auto* nes = dynamic_cast<BMMQ::NesMachine*>(&machine)) {
+                nes->clearNativeTrampolines();
             }
             loadedNativeModules.clear(); // Join plugin workers before unloading, on the owning lane.
             emulationFinished.store(true, std::memory_order_release);

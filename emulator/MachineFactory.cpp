@@ -1,5 +1,6 @@
 #include "emulator/MachineFactory.hpp"
 #include "TimeFeatureAdmission.hpp"
+#include "cores/nes/NesMachine.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -30,6 +31,8 @@ const MachineDescriptor kGameBoyDescriptor{
     144,
     "gameboy",
 };
+
+const MachineDescriptor kNesDescriptor{"nes", "Nintendo Entertainment System", 256, 240, "nes"};
 
 const MachineDescriptor kGameGearDescriptor{
     "gamegear",
@@ -69,9 +72,9 @@ void MachineRegistry::registerProvider(MachineDescriptor descriptor, Factory fac
         throw std::invalid_argument("duplicate machine provider id: " + descriptor.id);
     }
     const auto& family = descriptor.familyId.empty() ? descriptor.id : descriptor.familyId;
-    if (family != "gameboy" && family != "gamegear" && !FeatureAdmission::complete) {
+    if (family != "gameboy" && family != "gamegear" && family != "nes" && !FeatureAdmission::complete) {
         throw std::invalid_argument("machine family admission closed: " + family +
-                                    "; Game Boy and Game Gear T.I.M.E. completion evidence is required");
+                                    "; Game Boy, Game Gear and NES T.I.M.E. completion evidence is required");
     }
     providers_.push_back(Provider{std::move(descriptor), std::move(factory)});
 }
@@ -136,6 +139,7 @@ const MachineRegistry& MachineRegistry::builtins()
         MachineRegistry result;
         result.registerProvider(kGameBoyDescriptor, [] { return std::make_unique<GameBoyMachine>(); });
         result.registerProvider(kGameGearDescriptor, [] { return std::make_unique<GameGearMachine>(); });
+        result.registerProvider(kNesDescriptor, [] { return std::make_unique<NesMachine>(); });
         return result;
     }();
     return registry;
@@ -144,6 +148,7 @@ const MachineRegistry& MachineRegistry::builtins()
 MachineKind parseMachineKind(std::string_view value)
 {
     const auto normalized = lowerAscii(std::string(value));
+    if (normalized == "nes") return MachineKind::Nes;
     if (normalized == "gameboy") {
         return MachineKind::GameBoy;
     }
@@ -156,6 +161,8 @@ MachineKind parseMachineKind(std::string_view value)
 const MachineDescriptor& machineDescriptor(MachineKind kind) noexcept
 {
     switch (kind) {
+    case MachineKind::Nes:
+        return kNesDescriptor;
     case MachineKind::GameBoy:
         return kGameBoyDescriptor;
     case MachineKind::GameGear:
@@ -167,7 +174,7 @@ const MachineDescriptor& machineDescriptor(MachineKind kind) noexcept
 
 MachineInstance createMachine(MachineKind kind)
 {
-    if (kind != MachineKind::GameBoy && kind != MachineKind::GameGear) {
+    if (kind != MachineKind::GameBoy && kind != MachineKind::GameGear && kind != MachineKind::Nes) {
         throw std::runtime_error("createMachine received unsupported MachineKind value " +
                                  std::to_string(static_cast<unsigned int>(kind)));
     }

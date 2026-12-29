@@ -1,6 +1,6 @@
 # Dedicated debugger
 
-`time-debugger --core gameboy|gamegear --rom ROM --trace TRACE.jsonl`
+`time-debugger --core gameboy|gamegear|nes --rom ROM --trace TRACE.jsonl`
 is a standalone headless DAP process. An editor may launch it with stdin/stdout
 transport; diagnostics go to stderr. Baseline execution remains the default.
 Only the selected existing machine family is constructed. No host service or
@@ -11,7 +11,8 @@ ring. A full ring drops new records and counts loss; watchpoint decisions still
 apply. Read watchpoints include instruction fetches. Game Gear port records carry
 the complete effective 16-bit port, separate from memory addresses. Register
 snapshots contain all 20 supported Z80 architectural fields, including shadows,
-interrupt mode, refresh, HALT and deferred EI state.
+interrupt mode, refresh, HALT and deferred EI state. NES exposes PC, S, A, X, Y
+and P. Its I/O is memory-mapped, so port breakpoints apply only to Game Gear.
 
 `DebugService` owns paused/running/faulted/detached policy. The machine lane alone
 sets rules, checks bank-specific instruction breakpoints, retires instructions,

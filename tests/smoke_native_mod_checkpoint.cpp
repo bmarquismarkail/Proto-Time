@@ -1,8 +1,10 @@
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
+#include <type_traits>
 #include "machine/modding/NativeMod.hpp"
 #include "machine/SaveState.hpp"
-#include "space/Capture.hpp"
+#include "space/CoreAdapter.hpp"
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
@@ -23,8 +25,23 @@ template<class Core> void exercise(const char* library, const std::filesystem::p
 {
     using namespace BMMQ::Modding;
     Core machine;
+    constexpr bool nes = std::is_same_v<Core, BMMQ::NesMachine>;
     std::vector<std::uint8_t> rom(0x8000, 0);
-    rom[0x200] = 0xc9;
+    if constexpr (nes) {
+        rom.resize(16 + 0x4000);
+        const uint8_t header[] = {'N','E','S',0x1a,1};
+        std::copy_n(header, sizeof(header), rom.begin());
+        rom[16] = 0xea; // NOP
+        rom[rom.size()-3] = 0x80;
+    }
+    if constexpr (nes) {
+        rom[16] = 0x20; // JSR $8200
+        rom[17] = 0x00;
+        rom[18] = 0x82;
+        rom[16 + 0x200] = 0x60; // RTS
+    } else {
+        rom[0x200] = 0xc9;
+    }
     machine.loadRom(rom);
     auto& host = machine.modHost();
     const auto pool = host.createRegion("fixture:pool", 4);
@@ -33,12 +50,12 @@ template<class Core> void exercise(const char* library, const std::filesystem::p
     auto* stableHook = hook.get();
     if constexpr (std::is_same_v<Core, GB::GameBoyMachine>)
         assert(machine.installNativeTrampoline(0x200, std::move(hook), 1));
-    else assert(machine.installNativeTrampoline(0x200, 0, std::move(hook), 1));
+    else assert(machine.installNativeTrampoline(nes ? 0x8200 : 0x200, 0, std::move(hook), 1));
     // A module owned by tooling, without an installed trampoline, participates too.
     auto observer = NativeMod::load(metadata, host);
     BMMQ::Space::Capture capture;
     bool captureRejected = false;
-    try { machine.setAnalysisCapture(&capture); } catch (const std::invalid_argument&) { captureRejected = true; }
+    try { BMMQ::Space::makeCoreAdapter(machine)->capture(&capture); } catch (const std::invalid_argument&) { captureRejected = true; }
     assert(captureRejected);
     TimeModCallV1 call{sizeof(TimeModCallV1), 1, 0, 0, 0};
     assert(stableHook->invoke(call));
@@ -47,6 +64,13 @@ template<class Core> void exercise(const char* library, const std::filesystem::p
     machine.save_state(path);
     const auto saved = BMMQ::SaveStateReader::read(path);
     const auto fingerprint = machine.deterministicStateFingerprint();
+    if constexpr (nes) {
+        auto privateState = observer->save();
+        privateState.bytes[0] = 17;
+        assert(observer->restore(privateState));
+        assert(host.region(pool)[0] == 3);
+        assert(machine.deterministicStateFingerprint() != fingerprint);
+    }
     assert(stableHook->invoke(call));
     assert(observer->invoke(call));
     const auto generation = machine.observationGeneration();
@@ -98,14 +122,22 @@ template<class Core> void exercise(const char* library, const std::filesystem::p
         assert(*copies == 1);
         *copies = -1;
     }
-    machine.runtimeContext().writeRegister16("PC", 0x200);
-    machine.runtimeContext().writeRegister16("SP", 0xc100);
-    machine.runtimeContext().writeRegister16("HL", 0);
-    machine.runtimeContext().write8(0xc100, 3);
-    machine.runtimeContext().write8(0xc101, 1);
-    machine.step();
-    assert(machine.runtimeContext().readRegister16("PC") == 0x103);
-    assert(machine.runtimeContext().readRegister16("HL") == 4);
+    if constexpr (nes) {
+        machine.step();
+        assert(machine.runtimeContext().readRegister16("PC") == 0x8200);
+        machine.step();
+        assert(machine.runtimeContext().readRegister16("PC") == 0x8003);
+        assert(machine.runtimeContext().readRegister8("A") == 4);
+    } else {
+        machine.runtimeContext().writeRegister16("PC", 0x200);
+        machine.runtimeContext().writeRegister16("SP", 0xc100);
+        machine.runtimeContext().writeRegister16("HL", 0);
+        machine.runtimeContext().write8(0xc100, 3);
+        machine.runtimeContext().write8(0xc101, 1);
+        machine.step();
+        assert(machine.runtimeContext().readRegister16("PC") == 0x103);
+        assert(machine.runtimeContext().readRegister16("HL") == 4);
+    }
     assert(stableHook->save().bytes[0] == 2);
 
     bool wrongLane = false;
@@ -151,7 +183,7 @@ template<class Core> void exercise(const char* library, const std::filesystem::p
     metadata.regions = {{"pool", observerPool}};
     auto observerOnly = NativeMod::load(metadata, observerCore.modHost());
     captureRejected = false;
-    try { observerCore.setAnalysisCapture(&capture); }
+    try { BMMQ::Space::makeCoreAdapter(observerCore)->capture(&capture); }
     catch (const std::invalid_argument&) { captureRejected = true; }
     assert(captureRejected);
     std::filesystem::remove(path);
@@ -163,6 +195,7 @@ int main(int argc, char** argv)
     auto path = std::filesystem::temp_directory_path() / ("time-native-checkpoint-" + std::to_string(getpid()) + ".ptss");
     exercise<GB::GameBoyMachine>(argv[1], path);
     exercise<BMMQ::GameGearMachine>(argv[1], path);
+    exercise<BMMQ::NesMachine>(argv[1], path);
 
     // Loaded-image binding survives path changes; a changed file cannot validate a restore.
     using namespace BMMQ::Modding;

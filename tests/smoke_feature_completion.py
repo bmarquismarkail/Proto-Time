@@ -32,7 +32,10 @@ with tempfile.TemporaryDirectory(prefix="time-completion-") as directory:
     for core in gate.CORES:
         (root / "cores" / core).mkdir(parents=True)
     result = gate.evaluate(root)
-    assert not result["complete"] and result["pending"]
+    assert set(gate.CORES) == {"gameboy", "gamegear", "nes"}
+    assert not result["complete"]
+    assert len(result["pending"]) == len(gate.CORES) * len(gate.HOSTS) * sum(
+        1 + int(f["live"]) for f in matrix["features"])
     (root / "cores/third").mkdir()
     reject(lambda: gate.evaluate(root))
     (root / "cores/third").rmdir()

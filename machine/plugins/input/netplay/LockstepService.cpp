@@ -8,7 +8,7 @@ namespace BMMQ::Netplay {
 LockstepService::LockstepService(Machine& machine,Binding binding,std::uint8_t localPeer,RemoteTransport* transport):
     machine_(machine),adapter_(Space::makeCoreAdapter(machine)),control_(dynamic_cast<Debug::IDebugMachineV1&>(machine)),
     engine_(binding),transport_(transport),machineGeneration_(machine.observationGeneration()),localPeer_(localPeer) {
-    const auto core=adapter_->model().id=="gameboy"?Core::GameBoy:Core::GameGear;
+    const auto core=coreForId(adapter_->model().id);
     if(localPeer>1 || binding.core!=core || binding.rom!=digestFromHex(adapter_->romDigest()) || !compatible())
         throw std::invalid_argument("netplay requires an exact ROM binding and exclusive baseline execution without host input, plugins or native state");
     before_=stateDigest(adapter_->fingerprint());
@@ -91,7 +91,7 @@ Progress LockstepService::run(std::uint64_t budget) {
             engine_.fail(Fault::ExecutionFailure);return fault();
         }
         carry_+=step.progress.retiredCycles;progress.carry=carry_;
-        const auto period=cyclesPerFrame(engine_.binding().core);
+        const auto period=cyclesPerFrame(engine_.binding().core,engine_.frame());
         if(carry_>=period) {
             if(carry_-period>=period) {engine_.fail(Fault::FrameOverrun);return fault();}
             carry_-=period;progress.carry=carry_;

@@ -1,7 +1,15 @@
 #pragma once
 #include "DebugEngine.hpp"
+#include <stdexcept>
 #include <string_view>
 namespace BMMQ::Debug {
+inline std::size_t programCounterIndex(std::span<const char *const> names) {
+  for (std::size_t i = 0; i < names.size() && i < 20; ++i)
+    if (names[i] && std::string_view(names[i]) == "PC")
+      return i;
+  throw std::invalid_argument("missing debugger program counter");
+}
+
 // Internal interface, separately versioned from the existing external plugin
 // ABIs.
 class IDebugMachineV1 {

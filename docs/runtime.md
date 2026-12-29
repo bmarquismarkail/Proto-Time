@@ -140,11 +140,12 @@ hardcoded list:
 
 ## Runtime Examples
 
-Run either registered machine core:
+Choose a built-in core with `--core`. See the [NES guide](nes.md) for supported cartridges.
 
 ```bash
 ./build-working/timeEmulator --core gameboy --rom path/to/game.gb
 ./build-working/timeEmulator --core gamegear --rom path/to/game.gg
+./build-working/timeEmulator --core nes --rom path/to/game.nes
 ```
 
 Load a visual pack and preserve higher-resolution replacement texels at 4x
@@ -170,7 +171,7 @@ when ALSA MIDI support was built:
 ```
 
 With an active frontend, `F1` writes `quicksave.ptstate` in the current working
-directory. Both registered machines implement the machine save-state contract. Game Boy
+directory. All three built-in machines implement the machine save-state contract. Game Boy
 save/load states are currently rejected while native mod hooks are installed.
 
 ## Runtime Diagnostics and Performance Baseline
@@ -244,8 +245,8 @@ perf report
 
 ## Native mods
 
-Use repeatable `--mod <directory>` flags for explicitly selected Game Boy or
-Game Gear packages. Each package manifest must target the selected core. Read
+Use repeatable `--mod <directory>` flags for explicitly selected Game Boy,
+Game Gear or NES packages. Each package manifest must target the selected core. Read
 the [manifest and native-module contract](../machine/modding/README.md)
 and the [revision-pinned Pokémon title demo](../mods/pokered_species/README.md)
 for preparation, activation, and current limits.

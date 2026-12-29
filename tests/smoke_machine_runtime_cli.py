@@ -9,7 +9,9 @@ with tempfile.TemporaryDirectory(prefix='time-runtime-cli-') as directory:
     root=Path(directory)
     rom=root/'fixture.rom'
     rom.write_bytes(bytes(32768))
-    for provider in ['runtime-gb','runtime-gg']:
+    for provider in ['runtime-gb','runtime-gg','runtime-nes']:
+        if provider == 'runtime-nes':
+            rom.write_bytes(b'NES\x1a\x01' + bytes(11) + bytes(16384))
         def run(extra=(), ok=True):
             report=root/(provider+'.json')
             result=subprocess.run([exe,'--core',provider,'--machine-provider',module,
@@ -27,4 +29,4 @@ with tempfile.TemporaryDirectory(prefix='time-runtime-cli-') as directory:
         result=run(['--space-project',str(root/'capture')],ok=False)
         assert 'capture extension' in result.stderr
         run(['--visual-pack',str(root/'missing-pack')],ok=False)
-print('Both-core external runtime CLI, INI and rejected capabilities passed')
+print('Three-core external runtime CLI, INI and rejected capabilities passed')

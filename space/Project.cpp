@@ -54,18 +54,19 @@ void Project::ingest(const Record& r){
 }
 void Project::finish(const Record& end){
     // A conservative allocation charge includes node/map/string overhead, not just payload bytes.
-    if(model_->id=="gamegear"&&fetchedBytes_.size()!=end.length){gap("incomplete instruction fetch evidence; capture stopped");exhausted_=true;return;}
+    if(model_->id!="gameboy"&&fetchedBytes_.size()!=end.length){gap("incomplete instruction fetch evidence; capture stopped");exhausted_=true;return;}
     auto instructionBytes=model_->id=="gamegear"?std::span<const uint8_t>(fetchedBytes_):std::span(end.bytes.data(),std::min<uint32_t>(3,end.length));
     const bool fullFetch=model_->id=="gamegear"||(!fetchedBytes_.empty()&&fetchedBytes_.size()==end.length);
     size_t charge=3072+accesses_.size()*768+instructionBytes.size()*4;
     if(charge>budget_-std::min(budget_,used_)||(sharedBudget_&&!sharedBudget_->reserve(charge))){gap("analysis budget exhausted; capture stopped");exhausted_=true;return;}
     used_+=charge;++visit_;++revision_;state_.erase("analysis");
     std::string id;
-    auto info=decodeCore(model_->id,instructionBytes,begin_.registers[5],end.registers[5],static_cast<uint8_t>(begin_.registers[0]));
+    const auto pcIndex = model_->id == "nes" ? 0 : 5;
+    auto info=decodeCore(model_->id,instructionBytes,begin_.registers[pcIndex],end.registers[pcIndex],static_cast<uint8_t>(begin_.registers[model_->id == "nes" ? 5 : 0]));
     if(end.length){
         id=hashText(loc(begin_.location)+":"+bytesHex(instructionBytes)+(fullFetch?":"+fetchedBackings_.dump():""));
         auto& n=state_["instructions"][id];
-        if(n.is_null()) n={{"id",id},{"location",loc(begin_.location)},{"address",begin_.registers[5]},
+        if(n.is_null()) n={{"id",id},{"location",loc(begin_.location)},{"address",begin_.registers[pcIndex]},
            {"bytes",bytesHex(instructionBytes)},{"length",end.length},{"text",info.text},{"flow",info.flow},
            {"conditional",info.conditional},{"captures",Json::object()},{"registers",Json::object()},{"hardware",Json::array()}};
         if(fullFetch)n["fetchBackings"]=fetchedBackings_;
@@ -84,7 +85,7 @@ void Project::finish(const Record& end){
         else if(info.flow=="branch"||info.flow=="call"||info.flow=="return"||info.flow=="indirect"){
             edge(id,end.location,info.flow);
             if(info.conditional||info.flow=="call") {
-                uint16_t fall=uint16_t(begin_.registers[5]+end.length);
+                uint16_t fall=uint16_t(begin_.registers[pcIndex]+end.length);
                 auto base=begin_.location&~uint64_t(65535);
                 if(model_->id=="gameboy"&&fall<0x4000 && (begin_.location>>32)==1)base=location(1,0,0);
                 edge(id,end.fallthroughLocation?end.fallthroughLocation:base|(fall<0x8000?uint64_t(fall&0x3fff):uint64_t(fall)),"fallthrough");
@@ -258,7 +259,7 @@ void Project::validate(const Json& j){
     for(auto it=j["instructions"].begin();it!=j["instructions"].end();++it){auto& n=it.value();auto bytes=n.at("bytes").get<std::string>();
         bounded(n.at("length"),model.maximumInstructionLength);bounded(n.at("address"),65535);unsigned len=n.at("length").get<unsigned>();unsigned addr=n.at("address").get<unsigned>();
         if(addr>65535||len<1||len>model.maximumInstructionLength||bytes.size()!=2*len||bytes.find_first_not_of("0123456789abcdef")!=std::string::npos||n.at("id")!=it.key())throw std::invalid_argument("invalid instruction");
-        if(model.id=="gamegear"||n.contains("fetchBackings")){
+        if(model.id!="gameboy"||n.contains("fetchBackings")){
             const auto& backings=n.at("fetchBackings");
             if(!backings.is_array()||backings.empty()||backings.size()>len)throw std::invalid_argument("invalid fetch backing runs");
             uint32_t next=0;uint64_t previous=0;uint32_t previousLength=0;

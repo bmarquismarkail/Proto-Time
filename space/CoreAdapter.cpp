@@ -1,9 +1,60 @@
 #include "CoreAdapter.hpp"
 #include "Project.hpp"
+#include "cores/nes/NesMachine.hpp"
+#include "cores/nes/Space.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
 namespace BMMQ::Space {
 namespace {
+class NesAdapter final : public CoreAdapter {
+    NesMachine& m_;
+    NES::Analysis& analysis_;
+public:
+    explicit NesAdapter(NesMachine& m) : m_(m), analysis_(m.spaceAnalysis()) {}
+    Machine& machine() override { return m_; }
+    const CoreModel& model() const override { return coreModel("nes"); }
+    MemoryPool<uint16_t,uint8_t,uint16_t>& memory() override { return analysis_.memory(); }
+    uint64_t location(uint16_t a, bool write=false) const override { return analysis_.location(a,write); }
+    uint8_t rawRead(uint16_t a) const override {
+        uint8_t value{};
+        return m_.debugPeek(a, value) ? value : analysis_.peek(a);
+    }
+    uint16_t normalize(uint16_t a) const override { return a < 0x2000 ? a & 0x7ff : a; }
+    bool ram(uint16_t a) const override { return (location(a) >> 32) == 3; }
+    size_t ramCapacity() const noexcept override { return std::max<size_t>(65536,0x6000 + analysis_.cartridgeRamSize()); }
+    size_t ramIndex(uint16_t a) const override { return physicalRamIndex(location(a)); }
+    bool physicalRamRead(size_t index,uint8_t& value) const noexcept override {
+        return analysis_.physicalRamRead(index, value);
+    }
+    uint64_t physicalRamLocation(size_t index) const override {
+        if (index < 2048) return Space::location(3,0,uint16_t(index));
+        if (index < 0x6000 || index-0x6000 >= analysis_.cartridgeRamSize()) return 0;
+        return Space::location(3,(index-0x6000)>>13,0x6000+(index&0x1fff));
+    }
+    size_t physicalRamIndex(uint64_t key) const override {
+        const auto offset = uint16_t(key);
+        const auto index = size_t(uint16_t(key >> 16))*8192 + offset;
+        return key && physicalRamLocation(index)==key ? index : size_t(-1);
+    }
+    bool boundaryOnly() const override { return m_.snapshotBoundaryOnly(); }
+    bool opcodeSupported(uint8_t) const override { return true; }
+    std::string fingerprint() const override { return m_.deterministicStateFingerprint(); }
+    std::string romDigest() const override { return digest(m_.romData()); }
+    void capture(Capture* c) override {
+        if (c && (!m_.canCapture() || analysis_.attached() || m_.attachedExecutorPolicy().backend() != ExecutionBackend::Baseline ||
+                  Modding::NativeMod::hasCohort(m_.modHost())))
+            throw std::invalid_argument("NES analysis requires an unattached baseline machine without native mods");
+        analysis_.capture(c);
+    }
+    void execution(ExecutionController* e) override { analysis_.execution(e); }
+    void input(uint8_t mask) override { m_.setAnalysisInput(mask); }
+    std::unique_ptr<Machine> candidate(std::span<const uint8_t> rom) const override {
+        auto m = std::make_unique<NesMachine>();
+        m->loadRom({rom.begin(), rom.end()});
+        m->modHost() = m_.modHost();
+        return m;
+    }
+};
 class GameBoyAdapter final:public CoreAdapter {
     GB::GameBoyMachine& m_;
     GB::GameBoyMemoryMap& bus_;
@@ -104,6 +155,7 @@ public:
 };
 }
 std::unique_ptr<CoreAdapter> makeCoreAdapter(Machine& m){
+    if(auto* nes=dynamic_cast<NesMachine*>(&m))return std::make_unique<NesAdapter>(*nes);
     if(auto* gb=dynamic_cast<GB::GameBoyMachine*>(&m))return std::make_unique<GameBoyAdapter>(*gb);
     if(auto* gg=dynamic_cast<GameGearMachine*>(&m))return std::make_unique<GameGearAdapter>(*gg);
     throw std::invalid_argument("machine has no S.P.A.C.E. core adapter");

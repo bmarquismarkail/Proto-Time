@@ -1,5 +1,6 @@
 #include "Meaning.hpp"
 #include <set>
+#include "cores/nes/Cartridge.hpp"
 namespace BMMQ::Space {
 namespace {
 std::string hashText(const std::string& s){return digest(std::span(reinterpret_cast<const uint8_t*>(s.data()),s.size()));}
@@ -46,7 +47,13 @@ void validateMeaning(const Json& project){
 }
 void importSymbols(Json& project,const Json& incoming,std::span<const uint8_t> rom){
     Project::validate(project);if(project["romSha256"]!=digest(rom))throw std::invalid_argument("symbol artifact ROM mismatch");
-    auto data=incoming;data["romBytes"]=decimal(rom.size());validateImport(project,data);
+    auto data=incoming;
+    if(project["core"]=="nes"){
+        NES::Cartridge cartridge;
+        cartridge.load({rom.begin(),rom.end()});
+        data["romBytes"]=decimal(cartridge.prgRom.size());
+    }else data["romBytes"]=decimal(rom.size());
+    validateImport(project,data);
     auto next=project;auto key=hashText(data.dump());if(next.contains("symbolImports")&&next["symbolImports"].contains(key))return;
     next["symbolImports"][key]=std::move(data);next.erase("analysis");next["revision"]=decimal(counter(next["revision"])+1);Project::validate(next);project=std::move(next);
 }

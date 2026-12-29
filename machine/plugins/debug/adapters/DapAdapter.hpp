@@ -9,6 +9,7 @@ class DapAdapter {
   std::string core_;
   std::string romHash_;
   std::vector<std::string> names_;
+  std::size_t pcIndex_{};
   Reply current_{};
   bool initialized_{}, attached_{};
   std::uint32_t sequence_{1};

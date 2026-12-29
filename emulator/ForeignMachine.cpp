@@ -263,7 +263,7 @@ public:
         call([&] { return api().checkpoint(api().context,bytes.data(),bytes.size(),&size); });
         if(size!=expected) throw std::runtime_error("unstable foreign checkpoint copy");
         SaveStateFile file;std::memcpy(file.header.magic,kSaveStateMagic,5);file.header.version=kSaveStateVersion;
-        file.header.core_id=descriptor_.familyId=="gameboy"?kCoreId_GameBoy:kCoreId_GameGear;
+        file.header.core_id=descriptor_.familyId=="gameboy"?kCoreId_GameBoy:descriptor_.familyId=="nes"?kCoreId_Nes:kCoreId_GameGear;
         file.header.rom_hash=crc32(rom_.data(),rom_.size());file.header.checksum=SaveStateChecksum::Crc32;
         auto add=[&](std::string name,std::vector<std::uint8_t> data) { file.chunks.push_back({std::move(name),static_cast<std::uint32_t>(data.size()),std::move(data)}); };
         add("foreign.binding",{binding_.begin(),binding_.end()});add("foreign.state",std::move(bytes));
@@ -273,7 +273,7 @@ public:
     }
     void load_state(const std::filesystem::path& path) override {
         if(rom_.empty() || std::filesystem::file_size(path)>2*StateBudget) throw std::invalid_argument("foreign restore budget or unloaded ROM");
-        const auto file=SaveStateReader::readForCore(path,descriptor_.familyId=="gameboy"?kCoreId_GameBoy:kCoreId_GameGear,rom_);
+        const auto file=SaveStateReader::readForCore(path,descriptor_.familyId=="gameboy"?kCoreId_GameBoy:descriptor_.familyId=="nes"?kCoreId_Nes:kCoreId_GameGear,rom_);
         if(file.chunks.size()!=5) throw std::invalid_argument("foreign checkpoint chunk count");
         auto chunk=[&](std::string_view name)->std::span<const std::uint8_t> {
             const SaveStateChunk* found=nullptr;for(const auto& c:file.chunks) if(c.name==name) { if(found) throw std::invalid_argument("duplicate foreign chunk");found=&c; }

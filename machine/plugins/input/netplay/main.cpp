@@ -3,6 +3,7 @@
 #include "space/Project.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -40,7 +41,8 @@ int main(int argc,char** argv) {
         std::unique_ptr<Machine> machine;
         if(core=="gameboy") machine=std::make_unique<GB::GameBoyMachine>();
         else if(core=="gamegear") machine=std::make_unique<GameGearMachine>();
-        else throw std::invalid_argument("netplay core must be gameboy or gamegear");
+        else if(core=="nes") machine=std::make_unique<NesMachine>();
+        else throw std::invalid_argument("netplay core must be gameboy, gamegear or nes");
         std::ifstream input(options.at("--rom"),std::ios::binary|std::ios::ate);
         if(!input || input.tellg()<0 || input.tellg()>16*1024*1024) throw std::invalid_argument("netplay ROM missing or exceeds 16 MiB");
         std::vector<std::uint8_t> rom(std::size_t(input.tellg()));input.seekg(0);
@@ -62,7 +64,7 @@ int main(int argc,char** argv) {
             {"romSha256",romDigest},{"clockHz",machine->clockHz()},{"backend","baseline"},{"ownership",{255,0}},
             {"extraConfiguration",options.contains("--configuration")?options.at("--configuration"):""}};
         const auto text=config.dump();const auto configDigest=Space::digest(std::span(reinterpret_cast<const std::uint8_t*>(text.data()),text.size()));
-        Binding binding{.core=core=="gameboy"?Core::GameBoy:Core::GameGear,.session=digestFromHex(options.at("--session")),
+        Binding binding{.core=coreForId(core),.session=digestFromHex(options.at("--session")),
             .rom=digestFromHex(romDigest),.configuration=digestFromHex(configDigest),.generation=1};
         RemoteTransport transport;
         if(!transport.start(transportConfig)) throw std::runtime_error("unable to start remote input transport");

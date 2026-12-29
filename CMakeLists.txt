@@ -98,7 +98,7 @@ set_target_properties(time-machine-runtime-common PROPERTIES POSITION_INDEPENDEN
 add_dependencies(time-machine-runtime-common time-check-feature-completion)
 target_link_libraries(time-machine-runtime-common PUBLIC ZLIB::ZLIB time-simd-pixel-ops)
 target_link_libraries(time-machine-runtime-common PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto)
-add_library(time-space-core-contract STATIC space/CoreModel.cpp space/Operands.cpp)
+add_library(time-space-core-contract STATIC cores/nes/Decode.cpp space/CoreModel.cpp space/Operands.cpp)
 target_link_libraries(time-space-core-contract PUBLIC OpenSSL::Crypto)
 add_library(time-native-mod-loader STATIC machine/modding/NativeMod.cpp)
 target_link_libraries(time-native-mod-loader PUBLIC time-machine-runtime-common ${CMAKE_DL_LIBS} PRIVATE OpenSSL::Crypto)
@@ -171,6 +171,25 @@ target_link_libraries(time-psg-midi-plugin PUBLIC time-machine-runtime-common)
 add_library(time-emulator-config STATIC
     emulator/EmulatorConfig.cpp
 )
+add_library(time-nes-core STATIC
+    cores/nes/Apu.cpp
+    cores/nes/Cartridge.cpp
+    cores/nes/mappers/Original.cpp
+    cores/nes/mappers/Discrete.cpp
+    cores/nes/mappers/Latch.cpp
+    cores/nes/mappers/Advanced.cpp
+    cores/nes/mappers/Mmc5.cpp
+    cores/nes/mappers/Namco.cpp
+    cores/nes/mappers/Konami.cpp
+    cores/nes/Cpu.cpp
+    cores/nes/Ir.cpp
+    cores/nes/Space.cpp
+    cores/nes/Ppu.cpp
+    cores/nes/Visual.cpp
+    cores/nes/NesMachine.cpp
+)
+set_target_properties(time-nes-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(time-nes-core PUBLIC time-machine-runtime-common time-native-mod-loader time-space-core-contract)
 add_library(time-machine-factory STATIC
     emulator/MachineFactory.cpp
     emulator/DynamicMachineProvider.cpp
@@ -182,6 +201,7 @@ target_link_libraries(time-machine-factory
         time-machine-runtime-common
         time-gameboy-interpreter-core
         time-gamegear-core
+        time-nes-core
 )
 target_link_libraries(time-emulator-config PUBLIC time-machine-factory time-dynamic-plugin-loader)
 add_library(time-emulator-host STATIC
@@ -396,6 +416,13 @@ set_tests_properties(perf_headless_scheduling_video PROPERTIES
     TIMEOUT 10
 )
 
+foreach(core IN ITEMS nes gamegear)
+    add_executable(time-perf-${core}-scheduling-video tests/perf_${core}_scheduling_video.cpp)
+    target_link_libraries(time-perf-${core}-scheduling-video PRIVATE time-${core}-core)
+    add_test(NAME perf_${core}_scheduling_video COMMAND time-perf-${core}-scheduling-video)
+    set_tests_properties(perf_${core}_scheduling_video PROPERTIES LABELS "performance;concurrency" TIMEOUT 10)
+endforeach()
+
 add_executable(time-smoke-realtime-video-mailbox tests/smoke_realtime_video_mailbox.cpp)
 target_link_libraries(time-smoke-realtime-video-mailbox time-machine-runtime-common)
 add_test(NAME smoke-realtime-video-mailbox COMMAND time-smoke-realtime-video-mailbox)
@@ -478,6 +505,10 @@ add_test(NAME smoke-dynamic-plugin-module
         $<TARGET_FILE:time-test-c-executor-plugin>
         $<TARGET_FILE:time-test-missing-plugin-entrypoint>
         $<TARGET_FILE:time-test-malformed-executor-plugin>)
+add_library(time-test-nes-ir-plugin MODULE tests/fixtures/test_ir_plugin.c)
+target_include_directories(time-test-nes-ir-plugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(time-test-nes-ir-plugin PRIVATE TEST_IR_NES=1)
+set_target_properties(time-test-nes-ir-plugin PROPERTIES PREFIX "")
 add_library(time-test-c-ir-plugin MODULE tests/fixtures/test_ir_plugin.c)
 target_include_directories(time-test-c-ir-plugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(time-test-c-ir-plugin PROPERTIES PREFIX "")
@@ -518,7 +549,8 @@ if(UNIX)
         $<TARGET_FILE:time-test-c-ir-plugin>
         $<TARGET_FILE:time-test-malformed-ir-plugin>
         $<TARGET_FILE:time-test-incompatible-ir-plugin>
-        $<TARGET_FILE:time-test-ir-wrong-arch-abi-plugin>)
+        $<TARGET_FILE:time-test-ir-wrong-arch-abi-plugin>
+        $<TARGET_FILE:time-test-nes-ir-plugin>)
 endif()
 add_executable(time-smoke-dynamic-ir-module tests/smoke_dynamic_ir_module.cpp)
 target_link_libraries(time-smoke-dynamic-ir-module
@@ -615,6 +647,23 @@ add_test(NAME smoke-diagnostics-json COMMAND time-smoke-diagnostics-json)
 add_test(NAME smoke-audio-occupancy-cli COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_audio_occupancy_cli.py $<TARGET_FILE:timeEmulator>)
 set_tests_properties(smoke-audio-occupancy-cli PROPERTIES TIMEOUT 30)
+add_executable(time-probe-nes tests/probe_nes_conformance.cpp)
+target_link_libraries(time-probe-nes PRIVATE time-nes-core)
+
+foreach(component IN ITEMS cpu cartridge ppu apu ir machine banking advanced mmc5 konami variants)
+    add_executable(time-smoke-nes-${component} tests/smoke_nes_${component}.cpp)
+    target_link_libraries(time-smoke-nes-${component} PRIVATE time-machine-factory)
+    add_test(NAME smoke-nes-${component} COMMAND time-smoke-nes-${component})
+endforeach()
+
+add_executable(time-smoke-nes-mapper-machine tests/smoke_nes_mapper_machine.cpp)
+target_link_libraries(time-smoke-nes-mapper-machine PRIVATE time-machine-factory)
+add_test(NAME smoke-nes-mapper-machine COMMAND time-smoke-nes-mapper-machine)
+
+add_executable(time-smoke-framework-parity tests/smoke_framework_parity.cpp)
+target_link_libraries(time-smoke-framework-parity PRIVATE time-machine-factory)
+add_test(NAME smoke-framework-parity COMMAND time-smoke-framework-parity)
+
 add_executable(time-smoke-machine-factory tests/smoke_machine_factory.cpp)
 target_link_libraries(time-smoke-machine-factory time-machine-factory)
 add_test(NAME smoke-machine-factory COMMAND time-smoke-machine-factory)
@@ -900,6 +949,10 @@ add_executable(time-smoke-gamegear-mod-directory tests/smoke_gamegear_mod_direct
 target_link_libraries(time-smoke-gamegear-mod-directory time-machine-runtime-common)
 add_test(NAME smoke-gamegear-mod-directory COMMAND time-smoke-gamegear-mod-directory)
 add_library(time-test-native-mod MODULE tests/fixtures/test_native_mod.c)
+add_executable(time-smoke-nes-mod tests/smoke_nes_mod.cpp)
+target_link_libraries(time-smoke-nes-mod PRIVATE time-nes-core nlohmann_json::nlohmann_json)
+add_dependencies(time-smoke-nes-mod time-test-native-mod)
+add_test(NAME smoke-nes-mod COMMAND time-smoke-nes-mod $<TARGET_FILE:time-test-native-mod>)
 add_executable(time-smoke-gamegear-native-trampoline tests/smoke_gamegear_native_trampoline.cpp)
 target_link_libraries(time-smoke-gamegear-native-trampoline time-gamegear-core time-native-mod-loader)
 add_dependencies(time-smoke-gamegear-native-trampoline time-test-native-mod)
@@ -908,7 +961,7 @@ add_test(NAME smoke-gamegear-native-trampoline COMMAND time-smoke-gamegear-nativ
 add_library(time-test-transaction-native-mod MODULE tests/fixtures/test_native_mod.c)
 target_compile_definitions(time-test-transaction-native-mod PRIVATE MOD_TEST_TRANSACTION_FAILURE=1 MOD_TEST_OBSERVER=1)
 add_executable(time-smoke-native-mod-checkpoint tests/smoke_native_mod_checkpoint.cpp)
-target_link_libraries(time-smoke-native-mod-checkpoint time-gameboy-interpreter-core time-gamegear-core)
+target_link_libraries(time-smoke-native-mod-checkpoint time-space-analysis)
 add_dependencies(time-smoke-native-mod-checkpoint time-test-transaction-native-mod)
 add_test(NAME smoke-native-mod-checkpoint COMMAND time-smoke-native-mod-checkpoint
     $<TARGET_FILE:time-test-transaction-native-mod>)
@@ -1012,14 +1065,20 @@ if(TIME_RIVER_XMB_TELEMETRY AND UNIX)
 endif()
 
 # S.P.A.C.E. is an internal analysis component; no plugin ABI changes.
+add_test(NAME smoke-nes-cli COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_nes_cli.py $<TARGET_FILE:timeEmulator>)
 add_test(NAME smoke-feature-completion COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_feature_completion.py)
 find_package(Threads REQUIRED)
 add_library(time-space-analysis STATIC space/Porting.cpp space/Execution.cpp space/Analysis.cpp space/CoreAdapter.cpp space/Project.cpp space/Session.cpp space/Exploration.cpp space/Meaning.cpp space/Viewer.cpp)
-target_link_libraries(time-space-analysis PUBLIC time-gameboy-interpreter-core time-gamegear-core nlohmann_json::nlohmann_json OpenSSL::Crypto Threads::Threads)
+target_link_libraries(time-space-analysis PUBLIC time-nes-core time-gameboy-interpreter-core time-gamegear-core nlohmann_json::nlohmann_json OpenSSL::Crypto Threads::Threads)
 add_executable(time-space space/main.cpp)
 target_link_libraries(time-space PRIVATE time-space-analysis)
 target_link_libraries(timeEmulator PRIVATE time-space-analysis)
+add_executable(time-smoke-nes-space tests/smoke_nes_space.cpp)
+target_link_libraries(time-smoke-nes-space PRIVATE time-space-analysis)
+target_compile_options(time-smoke-nes-space PRIVATE -UNDEBUG)
+add_test(NAME smoke-nes-space COMMAND time-smoke-nes-space)
 add_executable(time-smoke-space tests/smoke_space.cpp)
 target_link_libraries(time-smoke-space PRIVATE time-space-analysis)
 add_test(NAME smoke-space COMMAND time-smoke-space)
@@ -1071,6 +1130,9 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_space_port_proof.py $<TARGET_FILE:time-space>
         $<TARGET_FILE:time-space-port-capture> $<TARGET_FILE:time-space-port-state>)
     set_tests_properties(smoke-space-port-proof PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+    add_test(NAME smoke-space-port-nes COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_space_port_nes.py $<TARGET_FILE:time-space>)
+    set_tests_properties(smoke-space-port-nes PROPERTIES TIMEOUT 90)
     add_test(NAME smoke-space-port-reverse-proof COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_space_port_proof.py $<TARGET_FILE:time-space>
         $<TARGET_FILE:time-space-port-capture> $<TARGET_FILE:time-space-port-state> gamegear)
@@ -1081,9 +1143,9 @@ endif()
 add_library(time-debug-dap STATIC machine/plugins/debug/adapters/DapAdapter.cpp)
 target_link_libraries(time-debug-dap PUBLIC time-space-analysis)
 add_executable(time-debugger machine/plugins/debug/main.cpp)
-target_link_libraries(time-debugger PRIVATE time-debug-dap Threads::Threads)
+target_link_libraries(time-debugger PRIVATE time-debug-dap time-nes-core Threads::Threads)
 add_executable(time-smoke-debug-service tests/smoke_debug_service.cpp)
-target_link_libraries(time-smoke-debug-service PRIVATE time-gameboy-interpreter-core time-gamegear-core Threads::Threads)
+target_link_libraries(time-smoke-debug-service PRIVATE time-nes-core time-gameboy-interpreter-core time-gamegear-core Threads::Threads)
 add_test(NAME smoke-debug-service COMMAND time-smoke-debug-service)
 add_executable(time-smoke-debug-transport tests/smoke_debug_transport.cpp)
 target_link_libraries(time-smoke-debug-transport PRIVATE time-debug-dap)
@@ -1104,7 +1166,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(timeEmulator PRIVATE time-linux-controller)
     target_compile_definitions(timeEmulator PRIVATE TIME_HAS_LINUX_CONTROLLER=1)
     add_executable(time-smoke-linux-controller tests/smoke_linux_controller.cpp)
-    target_link_libraries(time-smoke-linux-controller PRIVATE time-linux-controller time-gameboy-interpreter-core time-gamegear-core)
+    target_link_libraries(time-smoke-linux-controller PRIVATE time-linux-controller time-gameboy-interpreter-core time-gamegear-core time-nes-core)
     add_test(NAME smoke-linux-controller COMMAND time-smoke-linux-controller)
     set_tests_properties(smoke-linux-controller PROPERTIES TIMEOUT 60)
 endif()

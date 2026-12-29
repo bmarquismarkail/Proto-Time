@@ -22,7 +22,9 @@ int main()
     const auto& builtins = BMMQ::MachineRegistry::builtins();
     assert(builtins.contains("gameboy"));
     assert(builtins.contains("gamegear"));
-    assert(builtins.descriptors().size() == 2u);
+    assert(builtins.descriptors().size() == 3u);
+    assert(builtins.contains("nes"));
+    assert(BMMQ::parseMachineKind("NES") == MachineKind::Nes);
     assert(builtins.create("gameboy") != nullptr);
 
     BMMQ::MachineRegistry registry;
@@ -31,15 +33,15 @@ int main()
     });
     assert(registry.contains("test"));
     if(!registry.contains("test")||!registry.create("test"))throw std::runtime_error("existing-family alias rejected");
-    bool thirdCoreRejected = false;
+    bool unknownCoreRejected = false;
     try {
         registry.registerProvider({"third", "Third Core", 1, 1, "third"}, [] {
             return BMMQ::MachineRegistry::builtins().create("gameboy");
         });
     } catch (const std::invalid_argument&) {
-        thirdCoreRejected = true;
+        unknownCoreRejected = true;
     }
-    if (thirdCoreRejected==BMMQ::FeatureAdmission::complete) throw std::runtime_error("third core admitted without completion");
+    if (unknownCoreRejected==BMMQ::FeatureAdmission::complete) throw std::runtime_error("unknown core admitted without completion");
     registry.registerProvider({"wrong-family", "Wrong Family", 1, 1, "gamegear"}, [] {
         return BMMQ::MachineRegistry::builtins().create("gameboy");
     });

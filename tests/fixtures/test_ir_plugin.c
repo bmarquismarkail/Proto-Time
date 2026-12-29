@@ -4,7 +4,15 @@
 
 #include "machine/plugins/abi/TimePluginAbi.h"
 
+#ifdef TEST_IR_NES
+#define TEST_ARCHITECTURE_ID 0x2A030001u
+#define TEST_NOP 0xeau
+#define TEST_NOP_CYCLES 2u
+#else
 #define TEST_ARCHITECTURE_ID 0x5A800001u
+#define TEST_NOP 0x00u
+#define TEST_NOP_CYCLES 4u
+#endif
 #ifndef TEST_IR_ABI_VERSION
 #define TEST_IR_ABI_VERSION TIME_IR_ABI_VERSION_V1
 #endif
@@ -45,7 +53,7 @@ static int32_t lower_nop(void* opaque,
         builder->struct_size < sizeof(*builder) ||
         builder->ir_abi_version != TIME_IR_ABI_VERSION_V1) return TIME_IR_ERROR_V1;
     if (request->instructions[0].length != 1u ||
-        request->instructions[0].bytes[0] != 0x00u) {
+        request->instructions[0].bytes[0] != TEST_NOP) {
         instance->error = "fixture adapter supports only NOP";
         return TIME_IR_DECLINED_V1;
     }
@@ -93,12 +101,14 @@ static int32_t lower_nop(void* opaque,
     instruction.struct_size = sizeof(instruction);
     instruction.address = request->instructions[0].address;
     instruction.length = 1u;
-    instruction.cycles_not_taken = 4u;
-    instruction.cycles_taken = 4u;
+    instruction.cycles_not_taken = TEST_NOP_CYCLES;
+    instruction.cycles_taken = TEST_NOP_CYCLES;
     if (builder->begin_instruction(builder->host_context, &instruction) != TIME_IR_OK_V1) {
         return TIME_IR_ERROR_V1;
     }
     memset(&operand, 0, sizeof(operand));
+#ifndef TEST_IR_NES
+    /* Only Game Gear increments the Z80 refresh register on a NOP. */
     operand.struct_size = sizeof(operand);
     operand.kind = TIME_IR_OPERAND_HELPER_V1;
     operand.type = TIME_IR_VALUE_VOID_V1;
@@ -113,6 +123,7 @@ static int32_t lower_nop(void* opaque,
     if (builder->emit_operation(builder->host_context, &operation) != TIME_IR_OK_V1) {
         return TIME_IR_ERROR_V1;
     }
+#endif
     next_pc = instruction.address + instruction.length;
     operand.struct_size = sizeof(operand);
     operand.kind = TIME_IR_OPERAND_IMMEDIATE_V1;
@@ -143,13 +154,21 @@ static int32_t validate_block(const void* opaque, const struct TimeIrBlockViewV1
     if (block == NULL || block->struct_size < sizeof(*block) ||
         block->ir_abi_version != TIME_IR_ABI_VERSION_V1 ||
         block->instruction_count != 1u || block->instructions == NULL ||
+#ifdef TEST_IR_NES
+        block->instructions[0].operation_count != 2u ||
+        block->instructions[0].operations == NULL ||
+        block->instructions[0].operations[0].opcode != TIME_IR_OPCODE_SET_PROGRAM_COUNTER_V1 ||
+        block->instructions[0].operations[1].opcode != TIME_IR_OPCODE_RETIRE_INSTRUCTION_V1)
+#else
         block->instructions[0].operation_count != 3u ||
         block->instructions[0].operations == NULL ||
         block->instructions[0].operations[0].operand_count != 1u ||
         block->instructions[0].operations[0].operands == NULL ||
         block->instructions[0].operations[0].opcode != TIME_IR_OPCODE_CALL_HELPER_V1 ||
         block->instructions[0].operations[2].opcode !=
-            TIME_IR_OPCODE_RETIRE_INSTRUCTION_V1) return TIME_IR_ERROR_V1;
+            TIME_IR_OPCODE_RETIRE_INSTRUCTION_V1)
+#endif
+        return TIME_IR_ERROR_V1;
     return TIME_IR_OK_V1;
 }
 
@@ -216,7 +235,11 @@ static const struct TimeIrExecutionBackendApiV1 backend_api = {
 
 static const struct TimePluginDescriptorV1 descriptors[] = {
     {sizeof(struct TimePluginDescriptorV1), TIME_PLUGIN_KIND_IR_CORE_ADAPTER_V1,
+#ifdef TEST_IR_NES
+     "test.ir-adapter.nes-nop", "C NES NOP Adapter",
+#else
      "test.ir-adapter.gamegear-nop", "C Game Gear NOP Adapter",
+#endif
      &adapter_api, sizeof(adapter_api)},
     {sizeof(struct TimePluginDescriptorV1), TIME_PLUGIN_KIND_IR_EXECUTION_BACKEND_V1,
      "test.ir-backend.host-callback", "C Host Callback Backend",

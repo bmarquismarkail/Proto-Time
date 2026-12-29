@@ -66,7 +66,9 @@ def main():
             value = integer(value, 65535)
             if not request['permissions']['registers'] or name not in registers:
                 reject('register mutation denied or invalid')
-            if value > request['maximums'][name] or (request['core'] == 'gameboy' and name == 'AF' and value & 15):
+            if (value > request['maximums'][name] or
+                    (request['core'] == 'gameboy' and name == 'AF' and value & 15) or
+                    (request['core'] == 'nes' and name == 'P' and value & 0x30 != 0x20)):
                 reject('register value rejected')
             registers[name] = value
             edited = True

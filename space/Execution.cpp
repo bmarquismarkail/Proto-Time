@@ -22,6 +22,7 @@ size_t Execution::baseReservation()const{
     return baseCharge+(capacity-65536)*sizeof(Cell);
 }
 bool Execution::snapshotAddress(uint16_t a)const{
+    if(model_.id=="nes")return a<2048||(a>=0x6000&&a<0xe000);
     if(model_.id=="gameboy")return (a>=0xc000&&a<0xe000)||(a>=0xff80&&a<0xffff)||
         (core_->ramCapacity()>65536&&a>=0xa000&&a<0xc000);
     return (a>=0xc000&&a<0xe000)||(core_->ramCapacity()>65536&&a>=0x8000&&a<0xc000);
@@ -101,7 +102,7 @@ IMemory<uint16_t,uint8_t,uint16_t>* Execution::begin(std::span<const uint8_t> by
         if(!registers_[i].known)registers_[i]={0,0,actual,true,epochId_};
         else if(registers_[i].value!=actual)registers_[i]={++sequence_,0,actual,true,epochId_};}
     for(auto name:model_.pairs)file.findRegister(name)->reg->value=canonical_.file.findRegister(name)->reg->value;
-    operands_=decodeCore(model_.id,bytes,canonical_.file.findRegister("PC")->reg->value,0,canonical_.file.findRegister("AF")->reg->value&255);
+    operands_=decodeCore(model_.id,bytes,canonical_.file.findRegister("PC")->reg->value,0,canonical_.file.findRegister(model_.id=="nes"?"P":"AF")->reg->value&255);
     return this;
 }
 RegisterFile<uint16_t>& Execution::executionRegisters(){return active_->snapshot.file;}
@@ -203,7 +204,7 @@ void Execution::adoptBudget(std::shared_ptr<StateBudget> budget){
     budget_->release(charged_);budget_=std::move(budget);
 }
 void Execution::restore(const Json& j,bool newBranch,bool verifyCanonical){
-    const bool legacy=j.at("schemaVersion")== (model_.id=="gameboy"?1:2);
+    const bool legacy=model_.id!="nes" && j.at("schemaVersion")== (model_.id=="gameboy"?1:2);
     if((!legacy&&j.at("schemaVersion")!=3)||j.value("core",std::string("gameboy"))!=model_.id)throw std::invalid_argument("unsupported execution schema/core");
     if(!legacy&&counter(j.at("ramCapacity"))!=core_->ramCapacity())throw std::invalid_argument("execution physical RAM layout mismatch");
     auto requested=j.at("requestedMode").get<std::string>();if(requested!="baseline"&&requested!="snapshot")throw std::invalid_argument("invalid execution mode");

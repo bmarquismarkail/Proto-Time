@@ -2,7 +2,8 @@
   "schemaVersion": 1,
   "cores": [
     "gameboy",
-    "gamegear"
+    "gamegear",
+    "nes"
   ],
   "hosts": [
     "linux-x86_64",
@@ -25,7 +26,8 @@
       "allowReviewedNoGo": true,
       "coreAcceptance": {
         "gameboy": "Criteria v2: exact whole-block differential correctness and guards, per-case <=5% repeatable regression with paired confidence, repeatable active benefit in two independent sessions, full CTest and unchanged latency gates on both native hosts; default promotion additionally requires representative benefit and active-ROM diversity, or a new measured no-go is reviewed. Apply to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Criteria v2: exact whole-block differential correctness and guards, per-case <=5% repeatable regression with paired confidence, repeatable active benefit in two independent sessions, full CTest and unchanged latency gates on both native hosts; default promotion additionally requires representative benefit and active-ROM diversity, or a new measured no-go is reviewed. Apply to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Criteria v2: exact whole-block differential correctness and guards, per-case <=5% repeatable regression with paired confidence, repeatable active benefit in two independent sessions, full CTest and unchanged latency gates on both native hosts; default promotion additionally requires representative benefit and active-ROM diversity, or a new measured no-go is reviewed. Apply to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Criteria v2: exact whole-block differential correctness and guards, per-case <=5% repeatable regression with paired confidence, repeatable active benefit in two independent sessions, full CTest and unchanged latency gates on both native hosts; default promotion additionally requires representative benefit and active-ROM diversity, or a new measured no-go is reviewed. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -46,7 +48,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Prepared drain-only device output, file/dummy adapters, processors, PSG stems/events and MIDI retain bounded lifecycle and fault behavior. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Prepared drain-only device output, file/dummy adapters, processors, PSG stems/events and MIDI retain bounded lifecycle and fault behavior. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Prepared drain-only device output, file/dummy adapters, processors, PSG stems/events and MIDI retain bounded lifecycle and fault behavior. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Prepared drain-only device output, file/dummy adapters, processors, PSG stems/events and MIDI retain bounded lifecycle and fault behavior. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -57,7 +60,7 @@
       "id": "debugger",
       "acceptance": "Dedicated service supports safe breakpoints/watchpoints, stepping/edits, trace files, symbols and timeline/profiling with explicit degradation.",
       "automated": [
-        "smoke-debug-service: both-core boundary control, bank/watch rules, transactional RAM/register edits, generations, SPSC handoff, backpressure and backend fault paths",
+        "smoke-debug-service: three-core boundary control, bank/watch rules, transactional RAM/register edits, generations, SPSC handoff, backpressure and backend fault paths",
         "smoke-debug-transport and smoke-debug-dap-cli: bounded DAP, stale scopes and real stdio sessions",
         "full CTest, TSAN and applicable performance gates on both hosts"
       ],
@@ -68,7 +71,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Dedicated service supports safe breakpoints/watchpoints, stepping/edits, trace files, symbols and timeline/profiling with explicit degradation. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Dedicated service supports safe breakpoints/watchpoints, stepping/edits, trace files, symbols and timeline/profiling with explicit degradation. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Dedicated service supports safe breakpoints/watchpoints, stepping/edits, trace files, symbols and timeline/profiling with explicit degradation. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Dedicated service supports safe breakpoints/watchpoints, stepping/edits, trace files, symbols and timeline/profiling with explicit degradation. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -79,7 +83,7 @@
       "id": "debugger.dap",
       "acceptance": "DAP CLI/remote/editor sessions implement pause/step/inspection/edit semantics and invalidate stale handles.",
       "automated": [
-        "smoke-debug-transport and smoke-debug-dap-cli: both-core initialize/configure/control/inspection/edit/disconnect and malformed frames",
+        "smoke-debug-transport and smoke-debug-dap-cli: three-core initialize/configure/control/inspection/edit/disconnect and malformed frames",
         "full CTest and TSAN on both hosts"
       ],
       "live": true,
@@ -89,7 +93,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "DAP CLI/remote/editor sessions implement pause/step/inspection/edit semantics and invalidate stale handles. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "DAP CLI/remote/editor sessions implement pause/step/inspection/edit semantics and invalidate stale handles. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "DAP CLI/remote/editor sessions implement pause/step/inspection/edit semantics and invalidate stale handles. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "DAP CLI/remote/editor sessions implement pause/step/inspection/edit semantics and invalidate stale handles. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -101,7 +106,8 @@
       "acceptance": "Portable and cached dispatch preserve per-instruction retirement, code/mapping guards and safe pre-effect fallback.",
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
-        "full CTest and applicable conformance/performance gates"
+        "full CTest and applicable conformance/performance gates",
+        "smoke-nes-ir and smoke-emulator-ir-cli: guarded CPU parity and dynamic IR components"
       ],
       "live": false,
       "references": [
@@ -110,7 +116,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Portable and cached dispatch preserve per-instruction retirement, code/mapping guards and safe pre-effect fallback. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Portable and cached dispatch preserve per-instruction retirement, code/mapping guards and safe pre-effect fallback. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Portable and cached dispatch preserve per-instruction retirement, code/mapping guards and safe pre-effect fallback. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Portable and cached dispatch preserve per-instruction retirement, code/mapping guards and safe pre-effect fallback. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -131,7 +138,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Recording and replay preserve the complete instruction identity and reproduce deterministic visible machine state. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Recording and replay preserve the complete instruction identity and reproduce deterministic visible machine state. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Recording and replay preserve the complete instruction identity and reproduce deterministic visible machine state. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Recording and replay preserve the complete instruction identity and reproduce deterministic visible machine state. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -144,7 +152,8 @@
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
         "full CTest and applicable conformance/performance gates",
-        "smoke-space-cartridge-ram"
+        "smoke-space-cartridge-ram",
+        "smoke-nes-cpu, smoke-nes-cartridge, smoke-nes-ppu, smoke-nes-apu, smoke-nes-machine, smoke-nes-banking, smoke-nes-advanced, smoke-nes-mmc5, smoke-nes-konami, smoke-nes-variants, smoke-nes-mapper-machine and optional time-probe-nes trace comparisons"
       ],
       "live": false,
       "references": [
@@ -153,7 +162,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "All currently exposed CPU encodings, interrupt, BIOS, device, mapper and persistence paths have exact conformance evidence. DMG/CGB model, CPU, PPU/APU/input/timer/serial/DMA and exposed MBC/BIOS paths.",
-        "gamegear": "All currently exposed CPU encodings, interrupt, BIOS, device, mapper and persistence paths have exact conformance evidence. Z80 including supported prefixes/undocumented semantics, VDP/PSG/stereo/controller/serial, exposed mapper/BIOS and mode paths."
+        "gamegear": "All currently exposed CPU encodings, interrupt, BIOS, device, mapper and persistence paths have exact conformance evidence. Z80 including supported prefixes/undocumented semantics, VDP/PSG/stereo/controller/serial, exposed mapper/BIOS and mode paths.",
+        "nes": "Verify the NTSC 2A03, reset vectors, DMA, IRQ and NMI timing, 2C02 rendering, APU channels, controllers, iNES and NES 2.0 mapper families, expansion audio, battery saves and state replay."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -174,7 +184,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Logical digital/analog input commits at deterministic boundaries; lifecycle, overflow, replay, neutral fallback and adapters are covered. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Logical digital/analog input commits at deterministic boundaries; lifecycle, overflow, replay, neutral fallback and adapters are covered. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Logical digital/analog input commits at deterministic boundaries; lifecycle, overflow, replay, neutral fallback and adapters are covered. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Logical digital/analog input commits at deterministic boundaries; lifecycle, overflow, replay, neutral fallback and adapters are covered. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -185,7 +196,7 @@
       "id": "input.native",
       "acceptance": "Linux native controller adapter commits the same logical state as SDL, with hotplug and disconnect acceptance.",
       "automated": [
-        "smoke-linux-controller: both real core mappings, bounded worker handoff, generation and loss/lifecycle paths",
+        "smoke-linux-controller: all three real core mappings, bounded worker handoff, generation and loss/lifecycle paths",
         "smoke-input-service and smoke-emulator-config: legacy admission and explicit controller selection",
         "full CTest and native/QEMU ARM64 checks; TSAN handoff checks; physical device acceptance remains required"
       ],
@@ -196,7 +207,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Linux native controller adapter commits the same logical state as SDL, with hotplug and disconnect acceptance. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Linux native controller adapter commits the same logical state as SDL, with hotplug and disconnect acceptance. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Linux native controller adapter commits the same logical state as SDL, with hotplug and disconnect acceptance. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Linux native controller adapter commits the same logical state as SDL, with hotplug and disconnect acceptance. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -207,9 +219,9 @@
       "id": "input.netplay",
       "acceptance": "Frame-indexed lockstep remote input commits reproducibly and detects desynchronization with controlled disconnect behavior.",
       "automated": [
-        "smoke-netplay: both-core baseline instruction/cycle/fingerprint parity, packet bindings, reorder/history/loss gates",
+        "smoke-netplay: three-core baseline instruction/cycle/fingerprint parity, packet bindings, reorder/history/loss gates",
         "smoke-netplay-transport: UDP endpoint, lifecycle, disconnect and bounded handoff failures",
-        "smoke-netplay-cli: independent processes and final complete-state acknowledgment on both cores",
+        "smoke-netplay-cli: independent processes and final complete-state acknowledgment on all three cores",
         "full CTest and native/QEMU ARM64 checks; TSAN handoff checks; live network acceptance remains required"
       ],
       "live": true,
@@ -219,7 +231,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Frame-indexed lockstep remote input commits reproducibly and detects desynchronization with controlled disconnect behavior. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Frame-indexed lockstep remote input commits reproducibly and detects desynchronization with controlled disconnect behavior. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Frame-indexed lockstep remote input commits reproducibly and detects desynchronization with controlled disconnect behavior. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Frame-indexed lockstep remote input commits reproducibly and detects desynchronization with controlled disconnect behavior. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -230,10 +243,11 @@
       "id": "mods.state",
       "acceptance": "Native modules and host regions save/restore/reset atomically with machine state and reject corrupt or incompatible payloads.",
       "automated": [
-        "smoke-host-region-checkpoint: both cores, identity/layout rejection, legacy loading, full device failure rollback and stable region storage",
-        "smoke-native-mod-checkpoint: both cores, trampoline and observer cohorts, failed callback rollback, reset, stale removal and wrong-lane rejection",
+        "smoke-host-region-checkpoint: all three cores, identity/layout rejection, legacy loading, full device failure rollback and stable region storage",
+        "smoke-native-mod-checkpoint: all three cores, trampoline and observer cohorts, failed callback rollback, reset, stale removal and wrong-lane rejection",
         "smoke-native-mod, smoke-gameboy-native-trampoline, smoke-gamegear-native-trampoline",
-        "full CTest, applicable TSAN and both host architectures"
+        "full CTest, applicable TSAN and both host architectures",
+        "smoke-nes-mod: PRG patching, battery persistence, bank-guarded RTS and host-region checkpoint"
       ],
       "live": false,
       "references": [
@@ -242,7 +256,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Native modules and host regions save/restore/reset atomically with machine state and reject corrupt or incompatible payloads. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Native modules and host regions save/restore/reset atomically with machine state and reject corrupt or incompatible payloads. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Native modules and host regions save/restore/reset atomically with machine state and reject corrupt or incompatible payloads. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Native modules and host regions save/restore/reset atomically with machine state and reject corrupt or incompatible payloads. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -263,7 +278,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Native observation and immutable tooling views are bounded, revision-correct and lifecycle safe. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Native observation and immutable tooling views are bounded, revision-correct and lifecycle safe. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Native observation and immutable tooling views are bounded, revision-correct and lifecycle safe. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Native observation and immutable tooling views are bounded, revision-correct and lifecycle safe. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -275,7 +291,8 @@
       "acceptance": "Reviewed inventories and replacement contracts yield a reproducible standalone Game Boy to Game Gear port verified independently.",
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
-        "full CTest and applicable conformance/performance gates"
+        "full CTest and applicable conformance/performance gates",
+        "smoke-space-port-nes: four NES source and target counter fixtures, capture, snapshot replay, inventory and mapping checks"
       ],
       "live": true,
       "references": [
@@ -285,7 +302,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Reviewed inventories and replacement contracts yield a reproducible standalone Game Boy to Game Gear port verified independently. Source ROM physical/instruction inventory and legal control model are reviewed independently of coverage.",
-        "gamegear": "Reviewed inventories and replacement contracts yield a reproducible standalone Game Boy to Game Gear port verified independently. Standalone target has reviewed hardware replacements and independent gameplay/art/animation/input/audio proof."
+        "gamegear": "Reviewed inventories and replacement contracts yield a reproducible standalone Game Boy to Game Gear port verified independently. Standalone target has reviewed hardware replacements and independent gameplay/art/animation/input/audio proof.",
+        "nes": "NES capture and a reviewed iNES PRG, CHR and mapper inventory yield reproducible standalone Game Boy and Game Gear ports with independent behavior verification."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -297,7 +315,8 @@
       "acceptance": "Game Gear authored banked/indexed/shadow-register fixture yields a new standalone Game Boy port from captured evidence with independent graphics/audio/input/gameplay proof.",
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
-        "full CTest and applicable conformance/performance gates"
+        "full CTest and applicable conformance/performance gates",
+        "smoke-space-port-nes: four NES source and target counter fixtures, capture, snapshot replay, inventory and mapping checks"
       ],
       "live": true,
       "references": [
@@ -307,7 +326,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Game Gear authored banked/indexed/shadow-register fixture yields a new standalone Game Boy port from captured evidence with independent graphics/audio/input/gameplay proof. New standalone target from captured Game Gear analysis has reviewed register/hardware replacements and independent scenario proof.",
-        "gamegear": "Game Gear authored banked/indexed/shadow-register fixture yields a new standalone Game Boy port from captured evidence with independent graphics/audio/input/gameplay proof. Authored source fixture uses banked code, indexed/shadow registers, graphics/audio ports and input, with complete physical inventory."
+        "gamegear": "Game Gear authored banked/indexed/shadow-register fixture yields a new standalone Game Boy port from captured evidence with independent graphics/audio/input/gameplay proof. Authored source fixture uses banked code, indexed/shadow registers, graphics/audio ports and input, with complete physical inventory.",
+        "nes": "Game Boy and Game Gear captures yield standalone NES ports with independent graphics, audio, input and gameplay verification."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -334,7 +354,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Versioned dynamic providers preserve module lifetime/ABI validation and cannot admit an unapproved hardware family. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Versioned dynamic providers preserve module lifetime/ABI validation and cannot admit an unapproved hardware family. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Versioned dynamic providers preserve module lifetime/ABI validation and cannot admit an unapproved hardware family. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Versioned dynamic providers preserve module lifetime/ABI validation and cannot admit an unapproved hardware family. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -346,7 +367,7 @@
       "acceptance": "File automation uses service-managed snapshots and atomic staged mutations with explicit permissions and failure reporting.",
       "automated": [
         "smoke-scripting: owned snapshot runtimes, permissions, failure atomicity, limits, stale generations, lifecycle, prepared retirement hooks",
-        "smoke-scripting-cli: both-core file automation and transactional device-write rejection",
+        "smoke-scripting-cli: three-core file automation and transactional device-write rejection",
         "full CTest, TSAN and all enabled runtime adapters on both host architectures; unavailable runtime remains not run"
       ],
       "live": false,
@@ -356,7 +377,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "File automation uses service-managed snapshots and atomic staged mutations with explicit permissions and failure reporting. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "File automation uses service-managed snapshots and atomic staged mutations with explicit permissions and failure reporting. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "File automation uses service-managed snapshots and atomic staged mutations with explicit permissions and failure reporting. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "File automation uses service-managed snapshots and atomic staged mutations with explicit permissions and failure reporting. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -368,7 +390,7 @@
       "acceptance": "QuickJS adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane.",
       "automated": [
         "smoke-scripting: owned snapshot runtimes, permissions, failure atomicity, limits, stale generations, lifecycle, prepared retirement hooks",
-        "smoke-scripting-cli: both-core file automation and transactional device-write rejection",
+        "smoke-scripting-cli: three-core file automation and transactional device-write rejection",
         "full CTest, TSAN and all enabled runtime adapters on both host architectures; unavailable runtime remains not run"
       ],
       "live": false,
@@ -378,7 +400,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "QuickJS adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "QuickJS adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "QuickJS adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "QuickJS adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -390,7 +413,7 @@
       "acceptance": "Live hooks execute only bounded prevalidated actions and reject unauthorized or over-budget work.",
       "automated": [
         "smoke-scripting: owned snapshot runtimes, permissions, failure atomicity, limits, stale generations, lifecycle, prepared retirement hooks",
-        "smoke-scripting-cli: both-core file automation and transactional device-write rejection",
+        "smoke-scripting-cli: three-core file automation and transactional device-write rejection",
         "full CTest, TSAN and all enabled runtime adapters on both host architectures; unavailable runtime remains not run"
       ],
       "live": false,
@@ -400,7 +423,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Live hooks execute only bounded prevalidated actions and reject unauthorized or over-budget work. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Live hooks execute only bounded prevalidated actions and reject unauthorized or over-budget work. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Live hooks execute only bounded prevalidated actions and reject unauthorized or over-budget work. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Live hooks execute only bounded prevalidated actions and reject unauthorized or over-budget work. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -412,7 +436,7 @@
       "acceptance": "Lua adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane.",
       "automated": [
         "smoke-scripting: owned snapshot runtimes, permissions, failure atomicity, limits, stale generations, lifecycle, prepared retirement hooks",
-        "smoke-scripting-cli: both-core file automation and transactional device-write rejection",
+        "smoke-scripting-cli: three-core file automation and transactional device-write rejection",
         "full CTest, TSAN and all enabled runtime adapters on both host architectures; unavailable runtime remains not run"
       ],
       "live": false,
@@ -422,7 +446,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Lua adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Lua adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Lua adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Lua adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -434,7 +459,7 @@
       "acceptance": "Python adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane.",
       "automated": [
         "smoke-scripting: owned snapshot runtimes, permissions, failure atomicity, limits, stale generations, lifecycle, prepared retirement hooks",
-        "smoke-scripting-cli: both-core file automation and transactional device-write rejection",
+        "smoke-scripting-cli: three-core file automation and transactional device-write rejection",
         "full CTest, TSAN and all enabled runtime adapters on both host architectures; unavailable runtime remains not run"
       ],
       "live": false,
@@ -444,7 +469,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Python adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Python adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Python adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Python adapter supports headless automation, paused inspection/edits and debugger helpers outside the machine lane. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -456,7 +482,8 @@
       "acceptance": "Bank-aware CFG, hardware roles, frozen queries and viewer distinguish facts, inferred purpose, reviews and unresolved evidence.",
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
-        "full CTest and applicable conformance/performance gates"
+        "full CTest and applicable conformance/performance gates",
+        "smoke-nes-space: iNES and NES 2.0 provenance, snapshots, replay and exploration"
       ],
       "live": false,
       "references": [
@@ -466,7 +493,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Bank-aware CFG, hardware roles, frozen queries and viewer distinguish facts, inferred purpose, reviews and unresolved evidence. Use Game Boy hardware descriptors; retain observed facts and unresolved gameplay meaning.",
-        "gamegear": "Bank-aware CFG, hardware roles, frozen queries and viewer distinguish facts, inferred purpose, reviews and unresolved evidence. Use Game Gear VRAM/CRAM/VDP/PSG/stereo/input/serial/mapper/BIOS descriptors and provenance."
+        "gamegear": "Bank-aware CFG, hardware roles, frozen queries and viewer distinguish facts, inferred purpose, reviews and unresolved evidence. Use Game Gear VRAM/CRAM/VDP/PSG/stereo/input/serial/mapper/BIOS descriptors and provenance.",
+        "nes": "Bank-aware CFG, hardware roles, frozen queries and viewer distinguish facts, inferred purpose, reviews and unresolved evidence. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -479,7 +507,8 @@
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
         "full CTest and applicable conformance/performance gates",
-        "smoke-space-cartridge-ram"
+        "smoke-space-cartridge-ram",
+        "smoke-nes-space: iNES and NES 2.0 provenance, snapshots, replay and exploration"
       ],
       "live": false,
       "references": [
@@ -489,7 +518,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Real machine retirement captures complete instruction identity, register/memory/port provenance and explicit loss without changing baseline state. Preserve LR35902 instruction/register and physical memory/device evidence; schema-1 imports.",
-        "gamegear": "Real machine retirement captures complete instruction identity, register/memory/port provenance and explicit loss without changing baseline state. Preserve all Z80 pairs/shadow/indexed/control registers, full effective ports and untruncated chunked fetch/backing identity."
+        "gamegear": "Real machine retirement captures complete instruction identity, register/memory/port provenance and explicit loss without changing baseline state. Preserve all Z80 pairs/shadow/indexed/control registers, full effective ports and untruncated chunked fetch/backing identity.",
+        "nes": "Real machine retirement captures complete instruction identity, register/memory/port provenance and explicit loss without changing baseline state. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -501,7 +531,8 @@
       "acceptance": "Deterministic bounded checkpoint branching prioritizes unresolved transfers/scenarios and produces reproducible stuck reports.",
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
-        "full CTest and applicable conformance/performance gates"
+        "full CTest and applicable conformance/performance gates",
+        "smoke-nes-space: iNES and NES 2.0 provenance, snapshots, replay and exploration"
       ],
       "live": false,
       "references": [
@@ -511,7 +542,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Deterministic bounded checkpoint branching prioritizes unresolved transfers/scenarios and produces reproducible stuck reports. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Deterministic bounded checkpoint branching prioritizes unresolved transfers/scenarios and produces reproducible stuck reports. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Deterministic bounded checkpoint branching prioritizes unresolved transfers/scenarios and produces reproducible stuck reports. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Deterministic bounded checkpoint branching prioritizes unresolved transfers/scenarios and produces reproducible stuck reports. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -524,7 +556,8 @@
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
         "full CTest and applicable conformance/performance gates",
-        "smoke-space-cartridge-ram"
+        "smoke-space-cartridge-ram",
+        "smoke-nes-space: iNES and NES 2.0 provenance, snapshots, replay and exploration"
       ],
       "live": false,
       "references": [
@@ -534,7 +567,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Every supported CPU family executes RAM/registers through sparse views with exact baseline state/effects/cycles and transactional paired restore. RAM/HRAM/echo, DMA restrictions and canonical MMIO/retirement match baseline.",
-        "gamegear": "Every supported CPU family executes RAM/registers through sparse views with exact baseline state/effects/cycles and transactional paired restore. Sparse RAM/mirrors, banking, IX/IY/shadows/refresh, interrupt modes/HALT/deferred EI and ordered port/device effects match baseline."
+        "gamegear": "Every supported CPU family executes RAM/registers through sparse views with exact baseline state/effects/cycles and transactional paired restore. Sparse RAM/mirrors, banking, IX/IY/shadows/refresh, interrupt modes/HALT/deferred EI and ordered port/device effects match baseline.",
+        "nes": "Every supported CPU family executes RAM/registers through sparse views with exact baseline state/effects/cycles and transactional paired restore. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -546,7 +580,8 @@
       "acceptance": "ROM-bound source/symbol imports resolve physical instruction identities and reject mismatched revisions.",
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
-        "full CTest and applicable conformance/performance gates"
+        "full CTest and applicable conformance/performance gates",
+        "smoke-nes-space: iNES and NES 2.0 provenance, snapshots, replay and exploration"
       ],
       "live": false,
       "references": [
@@ -556,7 +591,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "ROM-bound source/symbol imports resolve physical instruction identities and reject mismatched revisions. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "ROM-bound source/symbol imports resolve physical instruction identities and reject mismatched revisions. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "ROM-bound source/symbol imports resolve physical instruction identities and reject mismatched revisions. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "ROM-bound source/symbol imports resolve physical instruction identities and reject mismatched revisions. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -568,7 +604,8 @@
       "acceptance": "Real machines meet the existing concurrency and end-to-end input/video scheduling gates without deterministic state changes.",
       "automated": [
         "targeted engine/service/transport/failure regression coverage",
-        "full CTest and applicable conformance/performance gates"
+        "full CTest and applicable conformance/performance gates",
+        "perf_nes_scheduling_video and perf_gamegear_scheduling_video use the same input and presentation deadlines as perf_headless_scheduling_video"
       ],
       "live": false,
       "references": [
@@ -577,7 +614,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Real machines meet the existing concurrency and end-to-end input/video scheduling gates without deterministic state changes. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Real machines meet the existing concurrency and end-to-end input/video scheduling gates without deterministic state changes. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Real machines meet the existing concurrency and end-to-end input/video scheduling gates without deterministic state changes. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Real machines meet the existing concurrency and end-to-end input/video scheduling gates without deterministic state changes. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -598,7 +636,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "All existing presenters, dumps and image capture preserve canonical frame packets and lifecycle generations. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "All existing presenters, dumps and image capture preserve canonical frame packets and lifecycle generations. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "All existing presenters, dumps and image capture preserve canonical frame packets and lifecycle generations. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "All existing presenters, dumps and image capture preserve canonical frame packets and lifecycle generations. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -620,7 +659,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Core-specific tile/sprite/video memory inspection and overlays have independent visual acceptance. Inspect exposed PPU tile/map/sprite/palette memories with owned generation-aware snapshots.",
-        "gamegear": "Core-specific tile/sprite/video memory inspection and overlays have independent visual acceptance. Inspect exposed VDP VRAM/CRAM/register/sprite state with owned generation-aware snapshots."
+        "gamegear": "Core-specific tile/sprite/video memory inspection and overlays have independent visual acceptance. Inspect exposed VDP VRAM/CRAM/register/sprite state with owned generation-aware snapshots.",
+        "nes": "Core-specific tile/sprite/video memory inspection and overlays have independent visual acceptance. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -642,7 +682,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "Browser streaming and remote inspection consume owned frame packets without blocking machine stepping. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Browser streaming and remote inspection consume owned frame packets without blocking machine stepping. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "Browser streaming and remote inspection consume owned frame packets without blocking machine stepping. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Browser streaming and remote inspection consume owned frame packets without blocking machine stepping. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -651,7 +692,7 @@
     },
     {
       "id": "visual.authoring",
-      "acceptance": "Resource capture, matching, labels, transforms, layered/animated replacement and scripted authoring work on both cores.",
+      "acceptance": "Resource capture, matching, labels, transforms, layered/animated replacement and scripted authoring work on all three cores.",
       "automated": [
         "smoke-visual-authoring",
         "smoke-visual-authoring-cli",
@@ -665,8 +706,9 @@
       ],
       "allowReviewedNoGo": false,
       "coreAcceptance": {
-        "gameboy": "Resource capture, matching, labels, transforms, layered/animated replacement and scripted authoring work on both cores. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "Resource capture, matching, labels, transforms, layered/animated replacement and scripted authoring work on both cores. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gameboy": "Resource capture, matching, labels, transforms, layered/animated replacement and scripted authoring work on all three cores. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
+        "gamegear": "Resource capture, matching, labels, transforms, layered/animated replacement and scripted authoring work on all three cores. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "Resource capture, matching, labels, transforms, layered/animated replacement and scripted authoring work on all three cores. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",
@@ -689,7 +731,8 @@
       "allowReviewedNoGo": false,
       "coreAcceptance": {
         "gameboy": "GPU shaders/postprocessing stay on the presentation lane, preserve guest semantics and retain last-good assets on failure. Apply the contract to the Game Boy machine-owned execution and lifecycle paths.",
-        "gamegear": "GPU shaders/postprocessing stay on the presentation lane, preserve guest semantics and retain last-good assets on failure. Apply the contract to the Game Gear machine-owned execution and lifecycle paths."
+        "gamegear": "GPU shaders/postprocessing stay on the presentation lane, preserve guest semantics and retain last-good assets on failure. Apply the contract to the Game Gear machine-owned execution and lifecycle paths.",
+        "nes": "GPU shaders/postprocessing stay on the presentation lane, preserve guest semantics and retain last-good assets on failure. Apply to the NES machine-owned execution and lifecycle paths."
       },
       "hostCoverage": [
         "linux-x86_64",

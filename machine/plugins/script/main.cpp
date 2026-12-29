@@ -1,6 +1,7 @@
 #include "ScriptService.hpp"
 #include "cores/gameboy/GameBoyMachine.hpp"
 #include "cores/gamegear/GameGearMachine.hpp"
+#include "cores/nes/NesMachine.hpp"
 #include "space/Project.hpp"
 #include <atomic>
 #include <fstream>
@@ -59,15 +60,18 @@ int main(int argc, char **argv) {
       throw std::invalid_argument("unsupported runtime");
     if (romPath.empty() || sourcePath.empty())
       throw std::invalid_argument(
-          "usage: time-script --core gameboy|gamegear --rom ROM --source FILE "
+          "usage: time-script --core gameboy|gamegear|nes --rom ROM --source FILE "
           "--language file|lua|python|javascript [--allow-ram] "
           "[--allow-registers]");
+    const std::uint16_t memoryBase = core == "nes" ? 0x0200 : 0xc000;
     auto rom = readRom(romPath);
     std::unique_ptr<Machine> machine;
     if (core == "gameboy")
       machine = std::make_unique<GB::GameBoyMachine>();
     else if (core == "gamegear")
       machine = std::make_unique<GameGearMachine>();
+    else if (core == "nes")
+      machine = std::make_unique<NesMachine>();
     else
       throw std::invalid_argument("unsupported core");
     struct Ready {
@@ -87,7 +91,7 @@ int main(int argc, char **argv) {
                                .operation = Debug::Operation::Inspect,
                                .generation = machine->observationGeneration(),
                                .pauseId = 1,
-                               .address = 0xc000,
+                               .address = memoryBase,
                                .length = 256};
         if (!debugger->request(command))
           throw std::runtime_error("debugger initialization failed");
@@ -121,7 +125,7 @@ int main(int argc, char **argv) {
     } join{stop, worker};
     auto ready = future.get();
     ScriptService service;
-    service.observe({core, ready.initial, 0xc000});
+    service.observe({core, ready.initial, memoryBase});
     if (!service.loadFile(0, selected, sourcePath, permissions, limits,
                           {.machineMutationAllowed =
                                permissions.ram || permissions.registers}) ||
@@ -152,7 +156,7 @@ int main(int argc, char **argv) {
                            .operation = Debug::Operation::Inspect,
                            .generation = state.generation,
                            .pauseId = state.pauseId,
-                           .address = 0xc000,
+                           .address = memoryBase,
                            .length = 256};
     if (!ready.debugger->request(inspect))
       throw std::runtime_error("script inspection queue exhausted");
@@ -170,7 +174,7 @@ int main(int argc, char **argv) {
                              {"report", action->result.report},
                              {"generation", inspected->generation},
                              {"registers", inspected->registers},
-                             {"memoryBase", 0xc000},
+                             {"memoryBase", memoryBase},
                              {"memory", inspected->memory}}
                      .dump()
               << '\n';

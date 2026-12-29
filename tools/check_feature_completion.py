@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Validate the two-core completion contract; never manufacture acceptance evidence."""
+"""Validate the three-core completion contract; never manufacture acceptance evidence."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 
-CORES = ("gameboy", "gamegear")
+CORES = ("gameboy", "gamegear", "nes")
 HOSTS = ("linux-x86_64", "linux-aarch64")
 MATRIX = ".internal/docs/time-feature-completion.json"
 REQUIRED = {
