@@ -68,7 +68,7 @@ OperandInfo decodeNes(std::span<const uint8_t> bytes, uint16_t pc, uint8_t flags
     if (is("JSR RTS RTI BRK PHP PLP PHA PLA")) { d.reads|=S; d.writes|=S; }
     if (is("TSX LAS")) d.reads|=S;
     if (is("TXS TAS LAS")) d.writes|=S;
-    if (mode=="Acc"||is("ADC SBC AND ORA EOR CMP BIT STA TAX TAY PHA SAX AHX TAS ANC ALR ARR AXS SLO RLA SRE RRA DCP ISC")) d.reads|=A;
+    if (mode=="Acc"||is("ADC SBC AND ORA EOR CMP BIT STA TAX TAY PHA SAX AHX TAS ANC ALR ARR XAA AXS SLO RLA SRE RRA DCP ISC")) d.reads|=A;
     if (mode=="Acc"||is("ADC SBC AND ORA EOR LDA PLA TXA TYA LAX LAS ANC ALR ARR XAA SLO RLA SRE RRA ISC")) d.writes|=A;
     if (is("INX DEX CPX STX TXA TXS SAX AHX SHX TAS XAA AXS")) d.reads|=X;
     if (is("INX DEX LDX TAX TSX LAX LAS AXS")) d.writes|=X;

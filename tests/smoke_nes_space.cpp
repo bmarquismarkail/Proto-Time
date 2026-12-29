@@ -103,8 +103,46 @@ static void bankedRam()
     check(!core->ram(0x8001),"ROM restored to RAM window");
 }
 
+static void instructionEvidence()
+{
+    auto rom = cartridge();
+    const uint8_t code[] = {
+        0xa9, 0x11, // LDA #$11
+        0xa2, 0xff, // LDX #$ff
+        0x8b, 0xff, // XAA #$ff
+        0x00, 0xea, // BRK and padding
+        0xea,       // continuation
+        0x40        // RTI
+    };
+    std::copy_n(code, sizeof(code), rom.begin() + 528);
+    rom[528 + 0x3ffe] = 9;
+    rom[528 + 0x3fff] = 0x80;
+    NesMachine machine;
+    machine.loadRom(rom);
+    Session session(machine, rom);
+    for (int i = 0; i < 5; ++i) session.step();
+    const auto doc = session.document();
+    const auto& transfers = doc.at("transfers");
+    const auto& brk = transfers.at(3);
+    const auto resume = decimal(location(1, 0, 8));
+    check(brk.at("flow") == "call" && brk.at("fallthroughLocation") == resume &&
+          transfers.at(4).at("targetLocation") == resume, "BRK continuation differs from RTI");
+    bool singleByte = false, readsA = false;
+    for (const auto& n : doc.at("instructions"))
+        if (n.at("id") == brk.at("instruction"))
+            singleByte = n.at("length") == 1 && n.at("bytes") == "00";
+    check(singleByte, "BRK padding became part of the opcode");
+    for (const auto& d : doc.at("dependencies"))
+        if (d.at("instruction") == transfers.at(2).at("instruction") &&
+            d.at("location") == "r:A" && d.at("access") == "read")
+            readsA = d.at("value") == 0x11 &&
+                     d.at("supplier").at("instruction") == transfers.at(0).at("instruction");
+    check(readsA, "XAA lost the LDA accumulator supplier");
+}
+
 int main()
 {
+    instructionEvidence();
     bankedRam();
     auto rom=cartridge();
     NesMachine a,b;

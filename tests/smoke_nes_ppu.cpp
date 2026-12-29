@@ -2,6 +2,7 @@
 #include "cores/nes/Ppu.hpp"
 #include "cores/nes/Visual.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <type_traits>
 
@@ -194,6 +195,34 @@ void captureBankSwitch()
     assert(tile.pixels.at(0) == 1 && tile.descriptor.source.bank == 0);
 }
 
+void captureCiram()
+{
+    std::vector<uint8_t> rom(16 + 32768 + 8192);
+    const uint8_t header[] = {'N','E','S',26,2,1,0x30,0x10};
+    std::copy_n(header, sizeof(header), rom.begin());
+    rom[16 + 32768 + 1024 + 8] = 0x80;
+    Cartridge c;
+    c.load(rom);
+    c.cpuWrite(0x8000, 0xe1, 0); // pattern table uses CIRAM page 1
+    c.ppuWrite(0, 0x80);
+    Ppu p;
+    p.write(c, 1, 10);
+    for (int i = 0; i < 343; ++i) p.tick(c);
+    // Disable CIRAM without changing the page register. $e1 wraps to
+    // CHR ROM page 1, which must stay distinct from CIRAM page 1.
+    c.cpuWrite(0xe800, 0x40, 123);
+    for (int i = 0; i < 32; ++i) p.tick(c);
+    const auto state = snapshot(p, c);
+    c.ppuWrite(0x2800, 0);
+    const auto model = visualAdapter().buildFrameModelFromState(state, {256,240});
+    assert(model && p.valid());
+    const auto& ram = model->resources.at(model->semantics.at(0).resourceIndex);
+    const auto& chr = model->resources.at(model->semantics.at(24).resourceIndex);
+    assert(ram.pixels.at(0) == 1 && chr.pixels.at(0) == 2);
+    assert(ram.descriptor.source.bank != chr.descriptor.source.bank);
+    assert(ram.descriptor.sourceHash != chr.descriptor.sourceHash);
+}
+
 void mapperEdges()
 {
     Ppu p;
@@ -238,5 +267,6 @@ int main()
     rendering();
     scrollingAndPriority();
     captureBankSwitch();
+    captureCiram();
     mapperEdges();
 }

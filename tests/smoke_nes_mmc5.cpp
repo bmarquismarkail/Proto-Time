@@ -58,6 +58,15 @@ void memory() {
   assert(c.cpuRead(0x5c00) == 0x86);
   write(0x5104, 0);
   assert(c.ppuRead(0x2800) == 0x86);
+  // CHR bank numbers count windows of the selected size, unlike PRG banks.
+  // The fixture marks each 1 KiB page with its physical index.
+  write(0x5127, 8);
+  for (int mode = 0; mode < 4; ++mode) {
+    write(0x5101, mode);
+    const int pages = 8 >> mode;
+    assert(c.ppuRead(0x2000 - pages * 1024) == 8 * pages);
+    assert(c.ppuRead(0x1fff) == 9 * pages - 1);
+  }
   write(0x5101, 3);
   write(0x5120, 7);
   write(0x5128, 9);

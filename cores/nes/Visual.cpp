@@ -147,7 +147,7 @@ BMMQ::VideoStateView snapshot(const Ppu& ppu, const Cartridge& cart)
     state.deviceRegisters = {ppu.ctrl, ppu.mask, ppu.status, ppu.oamAddr,
                              ppu.peek(cart, 4), ppu.fineX, uint8_t(ppu.v), ppu.peek(cart, 7)};
     const auto chr = cart.chrRom.empty() ? std::span<const uint8_t>(cart.chrRam) : std::span<const uint8_t>(cart.chrRom);
-    state.deviceState.reserve(chrStart + chr.size());
+    state.deviceState.reserve(chrStart + chr.size() + (cart.mapper == 19 ? 8192 : 0));
     const auto append = [&](uint32_t value) {
         for (int bit = 0; bit < 32; bit += 8) state.deviceState.push_back(uint8_t(value >> bit));
     };
@@ -159,6 +159,13 @@ BMMQ::VideoStateView snapshot(const Ppu& ppu, const Cartridge& cart)
     state.deviceState.insert(state.deviceState.end(), chr.begin(), chr.end());
     if (cart.mapper == 119)
         state.deviceState.insert(state.deviceState.end(), cart.chrRam.begin(), cart.chrRam.end());
+    if (cart.mapper == 19) {
+        // Preserve both physical CIRAM pages even if the mapper switched back
+        // to CHR before capture. The snapshot stores complete 8 KiB blocks.
+        const auto ciramStart = (chr.size() + 1023) / 1024 * 1024;
+        state.deviceState.resize(chrStart + (ciramStart + 2048 + 8191) / 8192 * 8192);
+        std::copy_n(cart.nametables.begin(), 2048, state.deviceState.begin() + chrStart + ciramStart);
+    }
     return state;
 }
 

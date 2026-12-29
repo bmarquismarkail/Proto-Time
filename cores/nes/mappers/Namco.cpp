@@ -79,6 +79,9 @@ struct Namco163 final : Namco {
     return page(c, a) >= 224 &&
            (a >= 8192 || !(c.regs[13] & (a < 4096 ? 64 : 128)));
   }
+  size_t chr(const Cartridge &c, uint16_t a) const noexcept override {
+    return ciram(c, a) ? unmapped : Namco::chr(c, a);
+  }
   unsigned nt(const Cartridge &c, uint16_t a) const noexcept override {
     return page(c, a) & 1;
   }

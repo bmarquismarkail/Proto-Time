@@ -92,7 +92,14 @@ size_t Cartridge::chrOffset(uint16_t a) const noexcept {
   auto size = mapper == 119    ? chrRom.size() + chrRam.size()
               : chrRom.empty() ? chrRam.size()
                                : chrRom.size();
-  return size ? (board_ ? board_->chr(*this, a) : a) % size : 0;
+  if (!size)
+    return 0;
+  const auto offset = board_ ? board_->chr(*this, a) : a;
+  // Namco 163 can disconnect CHR and supply a pattern from CIRAM.
+  // Its two physical pages follow CHR in the visual snapshot.
+  if (board_ && offset == Mapper::unmapped)
+    return ((size + 1023) / 1024 + board_->nt(*this, a)) * 1024 + (a & 1023);
+  return offset % size;
 }
 uint8_t Cartridge::ppuPeek(uint16_t a) const noexcept {
   a &= 0x3fff;

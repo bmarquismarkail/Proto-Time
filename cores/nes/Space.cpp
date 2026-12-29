@@ -208,7 +208,9 @@ void Analysis::end(uint32_t cycles)
     r.length = length_;
     r.bytes = bytes_;
     r.cycles = cycles;
-    r.fallthroughLocation = location(uint16_t(pc_ + length_));
+    // BRK pushes the PC after its padding byte, but only $00 is the opcode.
+    const bool brk = length_ == 1 && bytes_[0] == 0x00;
+    r.fallthroughLocation = location(uint16_t(pc_ + (brk ? 2 : length_)));
     if (length_ == 2)
         r.targetLocation = location(uint16_t(pc_ + 2 + int8_t(bytes_[1])));
     else if (length_ == 3)
